@@ -1,0 +1,12 @@
+# Capture output (large)
+scans/*
+!scans/.gitkeep
+
+# Python
+__pycache__/
+*.pyc
+.venv/
+
+# Editor / OS
+.vscode/
+.DS_Store

@@ -1,0 +1,202 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Turntable wiring: Nano + TMC2208 + NEMA17</title>
+<meta name="claude:search" content="A colour-coded wiring diagram for a stepper-motor turntable controller: Arduino Nano, BTT TMC2208 V3.0 driver, NEMA17 motor, 12-24 V supply, and a 100 µF capacitor. Includes a connection table and a power-up checklist. Also called a schematic or breadboard wiring guide.">
+<style>
+  :root { --bg:#fff; --fg:#1b1f23; --muted:#5b6570; --card:rgba(120,130,140,.10); --line:rgba(120,130,140,.35); }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg:#14171a; --fg:#e8ecef; --muted:#9aa5b0; --card:rgba(160,170,180,.10); --line:rgba(160,170,180,.30); }
+  }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--bg); color:var(--fg); font:16px/1.5 system-ui,-apple-system,Segoe UI,Roboto,sans-serif; }
+  main { max-width:1040px; margin:0 auto; padding:24px 16px 64px; }
+  h1 { font-size:1.6rem; margin:0 0 4px; }
+  h2 { font-size:1.15rem; margin:32px 0 8px; }
+  p.sub { margin:0 0 16px; color:var(--muted); }
+  figure { margin:0; border:1px solid var(--line); border-radius:12px; padding:12px; background:var(--card); }
+  figcaption { color:var(--muted); font-size:.9rem; margin-top:8px; }
+  svg { display:block; width:100%; height:auto; color:var(--fg); }
+  svg text { fill:currentColor; font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif; font-size:12px; }
+  svg .t-sm { font-size:10.5px; opacity:.8; }
+  svg .t-b  { font-weight:700; font-size:13px; }
+  svg .box  { fill:var(--card); stroke:currentColor; stroke-width:1.5; }
+  svg .w    { fill:none; stroke-width:2.8; stroke-linecap:round; stroke-linejoin:round; }
+  svg .gnd  { stroke:currentColor; }
+  svg .vm   { stroke:#d93025; }
+  svg .v5   { stroke:#e8710a; }
+  svg .en   { stroke:#8e44ad; }
+  svg .step { stroke:#1a73e8; }
+  svg .dir  { stroke:#188038; }
+  svg .ca   { stroke:#00897b; }
+  svg .cb   { stroke:#c2185b; }
+  svg .dot  { fill:currentColor; }
+  svg .thin { fill:none; stroke:currentColor; stroke-width:1.6; stroke-linecap:round; }
+  .legend { display:flex; flex-wrap:wrap; gap:8px 18px; margin:12px 0 0; padding:0; list-style:none; font-size:.9rem; }
+  .legend li { display:flex; align-items:center; gap:6px; }
+  .sw { width:22px; height:5px; border-radius:3px; display:inline-block; }
+  table { width:100%; border-collapse:collapse; font-size:.92rem; }
+  th, td { text-align:left; padding:7px 10px; border-bottom:1px solid var(--line); vertical-align:top; }
+  th { color:var(--muted); font-weight:600; }
+  .scroll { overflow-x:auto; }
+  ol.check li, ul.tips li { margin:6px 0; }
+  .warn { border-left:4px solid #d93025; background:var(--card); padding:10px 14px; border-radius:6px; margin:16px 0; }
+  code { background:var(--card); padding:1px 5px; border-radius:4px; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Turntable wiring</h1>
+  <p class="sub">Arduino Nano · BTT TMC2208 V3.0 · NEMA17 · 12–24 V supply</p>
+
+  <figure>
+    <svg viewBox="0 0 960 620" role="img" aria-label="Wiring diagram: Nano signals D2, D3, D4 go to STEP, DIR, EN on the TMC2208. Nano 5V goes to VIO, MS1 and MS2. The power supply plus goes to VM with a 100 microfarad capacitor across supply plus and ground. All grounds share one GND bus. The motor coils connect to the driver's four motor pins.">
+      <defs></defs>
+
+      <!-- PC -->
+      <rect class="box" x="30" y="30" width="150" height="50" rx="6"/>
+      <text x="105" y="60" text-anchor="middle" class="t-b">PC</text>
+      <path class="thin" d="M105 80 V130"/>
+      <text x="113" y="110" class="t-sm">USB (power + commands)</text>
+
+      <!-- NANO -->
+      <rect class="box" x="30" y="130" width="150" height="250" rx="8"/>
+      <text x="105" y="152" text-anchor="middle" class="t-b">Arduino Nano</text>
+      <!-- Nano right pins -->
+      <circle class="dot" cx="180" cy="170" r="4"/><text x="170" y="174" text-anchor="end">D4</text>
+      <circle class="dot" cx="180" cy="210" r="4"/><text x="170" y="214" text-anchor="end">D2</text>
+      <circle class="dot" cx="180" cy="240" r="4"/><text x="170" y="244" text-anchor="end">D3</text>
+      <circle class="dot" cx="180" cy="330" r="4"/><text x="170" y="334" text-anchor="end">5V</text>
+      <!-- Nano bottom pins -->
+      <circle class="dot" cx="150" cy="380" r="4"/><text x="150" y="368" text-anchor="middle">GND</text>
+
+      <!-- DRIVER -->
+      <rect class="box" x="500" y="150" width="180" height="280" rx="8"/>
+      <text x="590" y="168" text-anchor="middle" class="t-b">TMC2208</text>
+      <text x="590" y="184" text-anchor="middle" class="t-sm">BTT V3.0</text>
+      <!-- driver left pins -->
+      <circle class="dot" cx="500" cy="170" r="4"/><text x="510" y="174">EN</text>
+      <circle class="dot" cx="500" cy="210" r="4"/><text x="510" y="214">STEP</text>
+      <circle class="dot" cx="500" cy="240" r="4"/><text x="510" y="244">DIR</text>
+      <circle class="dot" cx="500" cy="280" r="4"/><text x="510" y="284">MS1</text>
+      <circle class="dot" cx="500" cy="310" r="4"/><text x="510" y="314">MS2</text>
+      <circle class="dot" cx="500" cy="340" r="4"/><text x="510" y="344">VIO</text>
+      <!-- driver right pins -->
+      <circle class="dot" cx="680" cy="200" r="4"/><text x="670" y="204" text-anchor="end">1A</text>
+      <circle class="dot" cx="680" cy="230" r="4"/><text x="670" y="234" text-anchor="end">1B</text>
+      <circle class="dot" cx="680" cy="270" r="4"/><text x="670" y="274" text-anchor="end">2A</text>
+      <circle class="dot" cx="680" cy="300" r="4"/><text x="670" y="304" text-anchor="end">2B</text>
+      <!-- driver bottom pins -->
+      <circle class="dot" cx="520" cy="430" r="4"/><text x="520" y="418" text-anchor="middle">GND</text>
+      <circle class="dot" cx="570" cy="430" r="4"/><text x="570" y="418" text-anchor="middle">GND</text>
+      <circle class="dot" cx="620" cy="430" r="4"/><text x="620" y="418" text-anchor="middle">VM</text>
+
+      <!-- signal wires -->
+      <path class="w en"   d="M180 170 H500"/><text x="340" y="162" text-anchor="middle">D4 → EN</text>
+      <path class="w step" d="M180 210 H500"/><text x="340" y="202" text-anchor="middle">D2 → STEP</text>
+      <path class="w dir"  d="M180 240 H500"/><text x="340" y="232" text-anchor="middle">D3 → DIR</text>
+
+      <!-- 5V wires -->
+      <path class="w v5" d="M180 330 H440"/>
+      <path class="w v5" d="M440 280 V340"/>
+      <path class="w v5" d="M440 280 H500"/>
+      <path class="w v5" d="M440 310 H500"/>
+      <path class="w v5" d="M440 340 H500"/>
+      <circle class="dot" cx="440" cy="330" r="4" style="fill:#e8710a"/>
+      <circle class="dot" cx="440" cy="310" r="4" style="fill:#e8710a"/>
+      <text x="310" y="322" text-anchor="middle">5V</text>
+      <text x="490" y="372" text-anchor="end" class="t-sm">MS1 + MS2 to 5V = 1/16 microstepping</text>
+
+      <!-- MOTOR -->
+      <rect class="box" x="790" y="180" width="140" height="150" rx="8"/>
+      <text x="860" y="352" text-anchor="middle" class="t-b">NEMA17 motor</text>
+      <text x="860" y="219" text-anchor="middle" class="t-sm">coil A</text>
+      <text x="860" y="289" text-anchor="middle" class="t-sm">coil B</text>
+      <path class="w ca" d="M680 200 H790"/><path class="w ca" d="M680 230 H790"/>
+      <path class="w cb" d="M680 270 H790"/><path class="w cb" d="M680 300 H790"/>
+      <circle class="dot" cx="790" cy="200" r="4"/><circle class="dot" cx="790" cy="230" r="4"/>
+      <circle class="dot" cx="790" cy="270" r="4"/><circle class="dot" cx="790" cy="300" r="4"/>
+      <text x="735" y="192" text-anchor="middle" class="t-sm">wire pair 1</text>
+      <text x="735" y="320" text-anchor="middle" class="t-sm">wire pair 2</text>
+
+      <!-- GND bus -->
+      <path class="w gnd" d="M150 470 H600" style="stroke-width:4.5"/>
+      <text x="190" y="490" class="t-b">GND bus</text>
+      <!-- Nano GND to bus -->
+      <path class="w gnd" d="M150 380 V470"/><circle class="dot" cx="150" cy="470" r="4"/>
+      <!-- driver GND pins to bus -->
+      <path class="w gnd" d="M520 430 V470"/><circle class="dot" cx="520" cy="470" r="4"/>
+      <path class="w gnd" d="M570 430 V470"/><circle class="dot" cx="570" cy="470" r="4"/>
+
+      <!-- PSU -->
+      <rect class="box" x="250" y="500" width="140" height="100" rx="8"/>
+      <text x="320" y="548" text-anchor="middle" class="t-b">Power supply</text>
+      <text x="320" y="566" text-anchor="middle" class="t-sm">12–24 V DC</text>
+      <path class="w gnd" d="M390 520 H400 V470"/>
+      <circle class="dot" cx="400" cy="470" r="4"/>
+      <text x="376" y="524" text-anchor="end" class="t-b">−</text>
+      <path class="w vm" d="M390 560 H620 V430"/>
+      <text x="376" y="564" text-anchor="end" class="t-b" style="fill:#d93025">+</text>
+      <text x="545" y="552" text-anchor="middle" style="fill:#d93025" class="t-b">+12–24 V</text>
+
+      <!-- capacitor across + rail and GND bus -->
+      <path class="w gnd" d="M470 470 V506"/>
+      <path class="w vm" d="M470 520 V560"/>
+      <path class="thin" d="M456 508 H484"/><path class="thin" d="M456 518 H484" style="stroke-width:3"/>
+      <circle class="dot" cx="470" cy="470" r="4"/><circle cx="470" cy="560" r="4" style="fill:#d93025"/>
+      <text x="494" y="508" class="t-sm">100 µF, ≥35 V</text>
+      <text x="494" y="522" class="t-sm">(+ leg to the + rail)</text>
+    </svg>
+    <figcaption>Every black wire is the same net (GND). Colours match the table below. The drawing is simplified: pin positions on your board differ, so always match by the printed labels.</figcaption>
+    <ul class="legend">
+      <li><span class="sw" style="background:#d93025"></span>Motor power +12–24 V</li>
+      <li><span class="sw" style="background:currentColor"></span>GND</li>
+      <li><span class="sw" style="background:#e8710a"></span>5 V logic</li>
+      <li><span class="sw" style="background:#1a73e8"></span>STEP</li>
+      <li><span class="sw" style="background:#188038"></span>DIR</li>
+      <li><span class="sw" style="background:#8e44ad"></span>EN</li>
+      <li><span class="sw" style="background:#00897b"></span>Motor coil A</li>
+      <li><span class="sw" style="background:#c2185b"></span>Motor coil B</li>
+    </ul>
+  </figure>
+
+  <div class="warn"><strong>Never plug or unplug the motor while the supply is on.</strong> It can destroy the TMC2208. The motor supply wires (red and black from the PSU to VM and GND) should go through screw terminals or solder, <em>not</em> through the breadboard. Use the breadboard only for the thin signal wires.</div>
+
+  <h2>Connection table</h2>
+  <div class="scroll">
+  <table>
+    <thead><tr><th>From</th><th>To</th><th>What it does</th></tr></thead>
+    <tbody>
+      <tr><td>Nano D2</td><td>Driver STEP</td><td>One pulse = one microstep</td></tr>
+      <tr><td>Nano D3</td><td>Driver DIR</td><td>Direction</td></tr>
+      <tr><td>Nano D4</td><td>Driver EN</td><td>Low = motor enabled</td></tr>
+      <tr><td>Nano 5V</td><td>Driver VIO, MS1, MS2</td><td>Logic supply, and both MS pins high = 1/16 microstepping</td></tr>
+      <tr><td>Supply +</td><td>Driver VM (+ capacitor + leg)</td><td>Motor power</td></tr>
+      <tr><td>Supply −</td><td>GND bus</td><td>Common ground</td></tr>
+      <tr><td>GND bus</td><td>Nano GND, both driver GND pins, capacitor − leg</td><td>One shared ground, joined at one point</td></tr>
+      <tr><td>Motor wire pair 1</td><td>Driver 1A / 1B</td><td>Coil A (find the pair with a multimeter)</td></tr>
+      <tr><td>Motor wire pair 2</td><td>Driver 2A / 2B</td><td>Coil B</td></tr>
+    </tbody>
+  </table>
+  </div>
+
+  <h2>Power-up checklist</h2>
+  <ol class="check">
+    <li>Find the motor coil pairs: two wires with a few ohms between them are one coil.</li>
+    <li>Wire everything <strong>except the motor</strong>. Check the capacitor polarity (the stripe is −) and the supply polarity.</li>
+    <li>Power on, and set Vref on the driver's pot to about <strong>1.4 V</strong> for a 1.5 A motor. The formula is I<sub>RMS</sub> ≈ Vref × 0.71. Use less for a smaller motor.</li>
+    <li>Power off and wait a few seconds. Connect the motor.</li>
+    <li>Power on and test with the firmware. A smooth quiet hum is right. Buzzing without turning means two coils are swapped between pairs.</li>
+  </ol>
+
+  <h2>Notes</h2>
+  <ul class="tips">
+    <li>If your board has a PDN/UART pad or jumper, check its setting for standalone mode.</li>
+    <li>Keep the motor wires twisted and apart from the signal wires.</li>
+    <li>Add a heatsink to the driver and keep some airflow.</li>
+  </ul>
+</main>
+</body>
+</html>

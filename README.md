@@ -1,0 +1,96 @@
+# Turntable 3D scanner
+
+A motorised turntable and Xbox 360 Kinect (v1) capture rig for 3D scanning objects up to about 50 × 50 × 50 cm. The turntable rotates the object in exact steps; the Kinect captures averaged depth and colour at each pose; reconstruction (planned) fuses the poses into an editable mesh.
+
+## Layout
+
+```
+firmware/turntable/turntable.ino   Arduino Nano firmware (serial control)
+host/turntable.py                  Python driver and interactive shell for the firmware
+host/capture.py                    Turntable + Kinect capture script
+wiring/index.html                  Wiring diagram (open in a browser)
+scans/                             Capture output (not tracked by git)
+```
+
+## Hardware
+
+- Arduino Nano, BTT TMC2208 V3.0 driver (standalone, 1/16 microstepping), NEMA17 motor, 12 V 5 A supply, 100 µF capacitor across the motor supply
+- Drive: 30-tooth pinion on the motor, 185-tooth internal gear on the rotating bed (19,733.33 microsteps per platter turn)
+- Xbox 360 Kinect (v1) with its 12 V adapter and a Kinect-to-USB adapter
+- Pins: D2 STEP, D3 DIR, D4 EN (active low). No switches, no homing: the start position is 0°.
+- Driver current: Vref about 1.5 V for the 1.5 A motor (I_RMS ≈ Vref × 0.71). Measure on the pot's metal screw with the 12 V on and the motor disconnected.
+
+See `wiring/index.html` for the full diagram.
+
+## Firmware
+
+1. Install the **AccelStepper** library in the Arduino IDE.
+2. Open `firmware/turntable/turntable.ino`, select **Arduino Nano** (try *ATmega328P (Old Bootloader)* if upload fails), upload.
+3. Serial Monitor at 115200 baud should print `READY TURNTABLE SPR 19733.33`.
+
+Serial protocol, 115200 baud, one command per line, angles in platter degrees:
+
+| Command | Reply | Notes |
+|---|---|---|
+| `PING` | `OK PONG` | |
+| `VER` | `OK TURNTABLE 2 SPR <n>` | |
+| `POS?` | `POS <deg>` | |
+| `ZERO` | `OK ZERO` | current position becomes 0 |
+| `STEP <deg>` | `DONE <deg>` | relative move |
+| `GOTO <deg>` | `DONE <deg>` | absolute move |
+| `SPEED <deg/s>` | `OK SPEED ...` | max 60, default 15 |
+| `ACCEL <deg/s²>` | `OK ACCEL ...` | max 200, default 30 |
+| `SETTLE <ms>` | `OK SETTLE ...` | wait after each move before `DONE`, default 400 |
+| `EN <0\|1>` | `OK EN ...` | 0 releases the motor |
+| `STOP` | `DONE <deg>` | decelerates to a stop |
+
+Errors reply `ERR <reason>` (`BUSY`, `BAD_ARG`, `RANGE`, `UNKNOWN`).
+
+**Important:** opening the serial port resets the Nano, which sets the position to 0° without moving the platter. Put the bed on its start mark before connecting, and keep one connection open for a whole scan.
+
+## Host setup (Ubuntu)
+
+```bash
+sudo apt install python3-serial
+sudo usermod -aG dialout $USER        # then log out and back in
+sudo apt install freenect python3-freenect   # Kinect driver; see below if unavailable
+```
+
+numpy and OpenCV are already installed system-wide. Later steps (Open3D) will need a venv: `python3 -m venv --system-site-packages .venv`.
+
+## Usage
+
+Interactive turntable shell:
+
+```bash
+cd host
+python3 turntable.py /dev/ttyUSB0
+> step 10
+> pos
+> goto 0
+```
+
+Capture (needs the Kinect working; test it with `freenect-glview` first):
+
+```bash
+cd host
+python3 capture.py --port /dev/ttyUSB0 --out ../scans/test --poses 12 --avg 5   # quick test
+python3 capture.py --port /dev/ttyUSB0 --out ../scans/mug  --poses 48 --avg 10  # real scan
+```
+
+Output per pose: `depth_NNN.png` (16-bit, millimetres, registered to colour, 0 = invalid), `color_NNN.png`, plus `meta.json` with the angles and assumed Kinect intrinsics. The platter always rotates forward only, so gear backlash is consistent.
+
+## Scan setup notes
+
+- Turntable axis about 1.0–1.1 m from the Kinect; sensor 30–40 cm above the object, tilted down 20–30°.
+- Plain matte background, no direct sunlight. Spray shiny or dark objects with matte developer spray.
+- Under about 5 mm, detail is lost; expect about 3–5 mm accuracy on 30–50 cm objects.
+
+## Status
+
+- [x] Turntable mechanics, electronics, firmware, host driver (tested)
+- [ ] Kinect capture (written, untested: waiting for the Kinect USB adapter)
+- [ ] Kinect calibration (intrinsics are typical defaults)
+- [ ] Turntable-axis calibration
+- [ ] Open3D reconstruction: pose graph, TSDF fusion, mesh cleanup
+- [ ] Second-pass scan to cover the underside, and mesh merging
