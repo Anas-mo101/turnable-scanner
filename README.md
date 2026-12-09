@@ -55,8 +55,32 @@ Errors reply `ERR <reason>` (`BUSY`, `BAD_ARG`, `RANGE`, `UNKNOWN`).
 ```bash
 sudo apt install python3-serial
 sudo usermod -aG dialout $USER        # then log out and back in
-sudo apt install freenect python3-freenect   # Kinect driver; see below if unavailable
+sudo apt install freenect             # provides freenect-glview for a quick sensor test
+sudo apt install cmake build-essential libusb-1.0-0-dev python3-dev python3-numpy cython3
 ```
+
+### Kinect Python wrapper (built from source)
+
+Ubuntu has no Python wrapper for libfreenect, so it is built from source and installed under
+`/mount/nvme/opt/libfreenect` (source in `/mount/nvme/src/libfreenect`, v0.7.5). Two local patches
+were needed for the Xbox 360 Kinect (model 1473) on this machine:
+
+1. `src/usb_libusb10.c`: `fnusb_keep_alive_led()` returns immediately. Its audio-device reset made the
+   camera fail to open (`LIBUSB_ERROR_IO`).
+2. `wrappers/c_sync/libfreenect_sync.c` line 225: request `FREENECT_DEVICE_CAMERA` only. Requesting the motor
+   pulls in the audio device, which needs a firmware file we do not have. Tilt and LED are not used.
+
+Rebuild: `cd /mount/nvme/src/libfreenect/build && cmake .. -DCMAKE_BUILD_TYPE=Release -DBUILD_PYTHON3=ON
+-DBUILD_EXAMPLES=OFF -DBUILD_FAKENECT=OFF -DBUILD_OPENNI2_DRIVER=OFF -DCMAKE_INSTALL_PREFIX=/mount/nvme/opt/libfreenect && make -j4 && make install`
+
+Before running `capture.py`, load the environment in each new terminal:
+
+```bash
+source /mount/nvme/turntable-scanner/env.sh
+```
+
+A few `Invalid magic` / `Lost too many packets` lines are USB packet loss on the Kinect stream; it
+resyncs itself. Plug the Kinect into its own port (not a shared hub) if it gets frequent.
 
 numpy and OpenCV are already installed system-wide. Later steps (Open3D) will need a venv: `python3 -m venv --system-site-packages .venv`.
 
@@ -75,6 +99,7 @@ python3 turntable.py /dev/ttyUSB0
 Capture (needs the Kinect working; test it with `freenect-glview` first):
 
 ```bash
+source ../env.sh
 cd host
 python3 capture.py --port /dev/ttyUSB0 --out ../scans/test --poses 12 --avg 5   # quick test
 python3 capture.py --port /dev/ttyUSB0 --out ../scans/mug  --poses 48 --avg 10  # real scan
@@ -91,7 +116,8 @@ Output per pose: `depth_NNN.png` (16-bit, millimetres, registered to colour, 0 =
 ## Status
 
 - [x] Turntable mechanics, electronics, firmware, host driver (tested)
-- [ ] Kinect capture (written, untested: waiting for the Kinect USB adapter)
+- [x] Kinect Python wrapper built; depth and colour frames read OK
+- [ ] Capture script end-to-end test with the turntable
 - [ ] Kinect calibration (intrinsics are typical defaults)
 - [ ] Turntable-axis calibration
 - [ ] Open3D reconstruction: pose graph, TSDF fusion, mesh cleanup

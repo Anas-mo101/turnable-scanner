@@ -79,7 +79,11 @@ def main():
             cv2.imwrite(os.path.join(args.out, f"depth_{i:03d}.png"), depth)
             cv2.imwrite(os.path.join(args.out, f"color_{i:03d}.png"), color)
             angles.append(angle)
-            print(f"pose {i + 1}/{args.poses}  angle {angle:7.2f}  valid depth {np.count_nonzero(depth) / depth.size:5.1%}")
+            h, w = depth.shape
+            centre = depth[h // 4: 3 * h // 4, w // 4: 3 * w // 4]     # where the object should be
+            print(f"pose {i + 1}/{args.poses}  angle {angle:7.2f}  "
+                  f"valid depth {np.count_nonzero(depth) / depth.size:5.1%}  "
+                  f"centre region {np.count_nonzero(centre) / centre.size:5.1%}")
         tt.goto(0)
 
     freenect.sync_stop()

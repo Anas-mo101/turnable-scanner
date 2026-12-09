@@ -10,3 +10,6 @@ __pycache__/
 # Editor / OS
 .vscode/
 .DS_Store
+
+# Preview snapshots
+host/snapshots/
