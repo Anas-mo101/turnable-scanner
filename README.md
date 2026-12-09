@@ -9,6 +9,8 @@ firmware/turntable/turntable.ino   Arduino Nano firmware (serial control)
 host/turntable.py                  Python driver and interactive shell for the firmware
 host/capture.py                    Turntable + Kinect capture script
 wiring/index.html                  Wiring diagram (open in a browser)
+cad/turntable.FCStd                FreeCAD model of the turntable fixture
+fixture_images/                    Screenshots of the CAD model
 scans/                             Capture output (not tracked by git)
 ```
 
