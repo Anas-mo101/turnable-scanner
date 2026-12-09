@@ -8,6 +8,8 @@ A motorised turntable and Xbox 360 Kinect (v1) capture rig for 3D scanning objec
 firmware/turntable/turntable.ino   Arduino Nano firmware (serial control)
 host/turntable.py                  Python driver and interactive shell for the firmware
 host/capture.py                    Turntable + Kinect capture script
+host/preview.py                    Live Kinect preview for positioning
+host/reconstruct.py                Depth frames to a fused mesh
 wiring/index.html                  Wiring diagram (open in a browser)
 cad/turntable.FCStd                FreeCAD model of the turntable fixture
 fixture_images/                    Screenshots of the CAD model
@@ -107,6 +109,22 @@ python3 capture.py --port /dev/ttyUSB0 --out ../scans/mug  --poses 48 --avg 10  
 
 Output per pose: `depth_NNN.png` (16-bit, millimetres, registered to colour, 0 = invalid), `color_NNN.png`, plus `meta.json` with the angles and assumed Kinect intrinsics. The platter always rotates forward only, so gear backlash is consistent.
 
+## Reconstruction
+
+```bash
+source env.sh
+.venv/bin/python host/reconstruct.py scans/mug
+```
+
+(`.venv` has Open3D: `python3 -m venv --system-site-packages .venv && .venv/bin/pip install open3d`.)
+
+1. The first run opens frame 0 and asks for two clicks: a **bare spot on the platter top** (gives the platter plane / "up") and the **middle of the object** (first guess of the rotation axis). They are saved in `setup.json`; use `--reselect` to redo them, or `--platter-px U V --object-px U V` to skip the window.
+2. The axis position and tilt, and the rotation direction, are refined from the data (the known angles must make all poses overlap). This takes about 2 minutes; `--reuse-axis` skips it on later runs.
+3. Each frame is cropped to a cylinder around the axis (`--radius`, `--min-height`, `--max-height`), then fused with a TSDF volume (`--voxel`, default 2 mm).
+4. Output goes to `<scan>/recon/`: `mesh.ply` (colour), `mesh.stl`, `points.ply`, `axis.json`, `preview.png`. The mesh is in **mm, Z up, origin on the platter at the axis**.
+
+Notes: Open3D 0.20's `ScalableTSDFVolume` returns an empty mesh, so a `UniformTSDFVolume` sized to the object is used (capped at 256^3 voxels). The rotation direction is auto-detected; a near-symmetric object (bottle, vase) cannot confirm it, so check the direction on an asymmetric object.
+
 ## Scan setup notes
 
 - Turntable axis about 1.0–1.1 m from the Kinect; sensor 30–40 cm above the object, tilted down 20–30°.
@@ -117,8 +135,8 @@ Output per pose: `depth_NNN.png` (16-bit, millimetres, registered to colour, 0 =
 
 - [x] Turntable mechanics, electronics, firmware, host driver (tested)
 - [x] Kinect Python wrapper built; depth and colour frames read OK
-- [ ] Capture script end-to-end test with the turntable
+- [x] Capture script tested end to end (48 poses, averaged depth)
 - [ ] Kinect calibration (intrinsics are typical defaults)
-- [ ] Turntable-axis calibration
-- [ ] Open3D reconstruction: pose graph, TSDF fusion, mesh cleanup
+- [x] Turntable-axis calibration from the data (host/reconstruct.py)
+- [x] Open3D reconstruction: first version fuses a mesh; accuracy still to verify on an asymmetric object
 - [ ] Second-pass scan to cover the underside, and mesh merging
