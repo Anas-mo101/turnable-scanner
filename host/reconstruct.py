@@ -11,7 +11,8 @@ How it works
      direction is found the same way).
   3. Every frame is cropped to a cylinder around the axis (the object, not the room), then fused
      into one TSDF volume using the known angles as camera poses.
-  4. A mesh is extracted, cleaned, put in a Z-up frame (origin = platter centre) and saved.
+  4. A mesh is extracted, cleaned, put in a Z-up frame (origin = platter centre), closed (holes filled so it
+     is watertight, see closemesh.py) and saved.
 
 Output (in <scan>/recon/): mesh.ply (colour), mesh.stl, points.ply, axis.json, preview.png
 """
@@ -23,6 +24,7 @@ import time
 import cv2
 import numpy as np
 import open3d as o3d
+from closemesh import close_mesh, report as mesh_report
 from scipy.optimize import minimize
 from scipy.spatial import cKDTree
 
@@ -250,7 +252,12 @@ def main():
     ap.add_argument("--min-height", type=float, default=0.006, help="ignore everything lower than this above the platter, metres")
     ap.add_argument("--max-height", type=float, default=0.60, help="ignore everything higher than this, metres")
     ap.add_argument("--voxel", type=float, default=0.002, help="TSDF voxel size, metres (default 2 mm)")
-    ap.add_argument("--smooth", type=int, default=10, help="Taubin smoothing iterations (0 = off)")
+    ap.add_argument("--smooth", type=int, default=0,
+                    help="Taubin smoothing iterations (default 0 = off). Smoothing tends to create self-intersections, "
+                         "so the mesh may then fail the watertight test.")
+    ap.add_argument("--no-close", action="store_true", help="do not close holes (keep the open scan surface)")
+    ap.add_argument("--floor", type=float, default=8.0,
+                    help="height of the floor of hidden cavities (e.g. inside a mug), mm; it cannot be seen, so it is a guess")
     ap.add_argument("--calib-points", type=int, default=1200, help="points per frame used for axis calibration")
     ap.add_argument("--reuse-axis", action="store_true", help="use the axis saved by a previous run (skips the slow calibration)")
     ap.add_argument("--no-calib", action="store_true", help="skip the axis refinement, use the clicked guess")
@@ -339,11 +346,12 @@ def main():
     # ---- axis calibration
     rng = np.random.default_rng(0)
     axis_path = os.path.join(out, "axis.json")
-    if args.reuse_axis and os.path.exists(axis_path):
-        a = json.load(open(axis_path))
+    saved_axis = next((p for p in (axis_path, os.path.join(scan, "recon", "axis.json")) if os.path.exists(p)), None)
+    if args.reuse_axis and saved_axis:
+        a = json.load(open(saved_axis))
         n_ax, c_ax, sign = np.array(a["n"]), np.array(a["c"]), int(a["sign"])
         rms0, rms1 = a["residual_mm_before"] / 1000, a["residual_mm_after"] / 1000
-        print(f"reusing the saved axis from {axis_path} (direction {sign:+d})")
+        print(f"reusing the saved axis from {saved_axis} (direction {sign:+d})")
     elif args.no_calib:
         sign = +1
         n_ax, c_ax = n, c0
@@ -454,6 +462,11 @@ def main():
     T[:3, :3] = scale * M
     T[:3, 3] = -scale * (M @ c_ax)
     mesh.transform(T)
+    if not args.no_close:
+        print("closing holes...")
+        unit_scale = 1.0 if args.units == "mm" else 0.001
+        mesh = close_mesh(mesh, floor=args.floor, scale=unit_scale)
+        mesh_report(mesh, unit_scale)
     pc = np.vstack(all_pts)
     pcd = o3d.geometry.PointCloud(o3d.utility.Vector3dVector(pc[:, :3]))
     pcd.colors = o3d.utility.Vector3dVector(pc[:, 3:])
@@ -468,6 +481,8 @@ def main():
     print(f"mesh: {len(mesh.vertices)} vertices, {len(mesh.triangles)} triangles, units {args.units}")
     print(f"size  x {hi[0] - lo[0]:.1f}  y {hi[1] - lo[1]:.1f}  z {hi[2] - lo[2]:.1f} {args.units} (z = height above platter)")
     print(f"watertight: {mesh.is_watertight()}")
+    if args.smooth > 0 and not mesh.is_watertight():
+        print("   note: smoothing can create self-intersections; try --smooth 0 for a guaranteed clean mesh")
 
     lap('saved files')
     # ---- quick preview picture: shaded views of the mesh

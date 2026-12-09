@@ -9,7 +9,8 @@ firmware/turntable/turntable.ino   Arduino Nano firmware (serial control)
 host/turntable.py                  Python driver and interactive shell for the firmware
 host/capture.py                    Turntable + Kinect capture script
 host/preview.py                    Live Kinect preview for positioning
-host/reconstruct.py                Depth frames to a fused mesh
+host/reconstruct.py                Depth frames to a fused, watertight mesh
+host/closemesh.py                  Hole filling / watertight repair (also usable on its own)
 wiring/index.html                  Wiring diagram (open in a browser)
 cad/turntable.FCStd                FreeCAD model of the turntable fixture
 fixture_images/                    Screenshots of the CAD model
@@ -121,7 +122,10 @@ source env.sh
 1. The first run opens frame 0 and asks for two clicks: a **bare spot on the platter top** (gives the platter plane / "up") and the **middle of the object** (first guess of the rotation axis). They are saved in `setup.json`; use `--reselect` to redo them, or `--platter-px U V --object-px U V` to skip the window.
 2. The axis position and tilt, and the rotation direction, are refined from the data (the known angles must make all poses overlap). This takes about 2 minutes; `--reuse-axis` skips it on later runs.
 3. Each frame is cropped to a cylinder around the axis (`--radius`, `--min-height`, `--max-height`), then fused with a TSDF volume (`--voxel`, default 2 mm).
-4. Output goes to `<scan>/recon/`: `mesh.ply` (colour), `mesh.stl`, `points.ply`, `axis.json`, `preview.png`. The mesh is in **mm, Z up, origin on the platter at the axis**.
+4. The mesh is made **watertight** (`closemesh.py`): the open bottom is extended straight down to the platter (z = 0) and closed flat; hidden cavities such as the inside of a mug are extended down to a floor at `--floor` mm (default 8, a guess because the camera cannot see it); small holes are filled; any triangles that cut through each other are removed and re-filled. `--no-close` keeps the open scan surface.
+5. Output goes to `<scan>/recon/`: `mesh.ply` (colour), `mesh.stl`, `points.ply`, `axis.json`, `preview.png`. The mesh is in **mm, Z up, origin on the platter at the axis**.
+
+`--smooth N` (Taubin) is off by default because it creates self-intersections, so the mesh would then fail the watertight test; smooth in Blender instead. To close an existing mesh: `.venv/bin/python host/closemesh.py scans/mug/recon/mesh.ply`.
 
 Notes: Open3D 0.20's `ScalableTSDFVolume` returns an empty mesh, so a `UniformTSDFVolume` sized to the object is used (capped at 256^3 voxels). The rotation direction is auto-detected; a near-symmetric object (bottle, vase) cannot confirm it, so check the direction on an asymmetric object.
 
@@ -138,5 +142,6 @@ Notes: Open3D 0.20's `ScalableTSDFVolume` returns an empty mesh, so a `UniformTS
 - [x] Capture script tested end to end (48 poses, averaged depth)
 - [ ] Kinect calibration (intrinsics are typical defaults)
 - [x] Turntable-axis calibration from the data (host/reconstruct.py)
-- [x] Open3D reconstruction: first version fuses a mesh; accuracy still to verify on an asymmetric object
+- [x] Open3D reconstruction, verified on an asymmetric mug: width within 1%, height about 3 mm short (thin rim eroded)
+- [x] Watertight mesh (closemesh.py)
 - [ ] Second-pass scan to cover the underside, and mesh merging
