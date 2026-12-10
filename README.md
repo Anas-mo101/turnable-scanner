@@ -1,6 +1,6 @@
 # Turntable 3D scanner
 
-A motorised turntable and Xbox 360 Kinect (v1) capture rig for 3D scanning objects up to about 50 × 50 × 50 cm. The turntable rotates the object in exact steps; the Kinect captures averaged depth and colour at each pose; reconstruction (planned) fuses the poses into an editable mesh.
+A motorised turntable and Xbox 360 Kinect (v1) capture rig for 3D scanning objects up to about 50 × 50 × 50 cm. The turntable rotates the object in exact steps; the Kinect captures averaged depth and colour at each pose; reconstruction fuses the poses into a mesh (closed for editing, open for measuring). Realistic accuracy on small matte parts is about 0.5 mm after scale calibration.
 
 ## Layout
 
@@ -11,6 +11,12 @@ host/capture.py                    Turntable + Kinect capture script
 host/preview.py                    Live Kinect preview for positioning
 host/reconstruct.py                Depth frames to a fused, watertight mesh
 host/closemesh.py                  Hole filling / watertight repair (also usable on its own)
+host/axiscal.py                    Rotation-axis calibration from the scan data
+host/measure.py                    Plane / cylinder fits for dimensions
+host/markers.py                    Marker-sheet analysis: scale (focal length), turntable angle check
+host/kinect_calib.json             Calibrated intrinsics (written by markers.py, used by reconstruct.py)
+tools/make_markers.py              Printable marker sheet (tools/marker_sheet_A4.pdf)
+tools/                             Simulator, ground-truth evaluation, hold-out check
 wiring/index.html                  Wiring diagram (open in a browser)
 cad/turntable.FCStd                FreeCAD model of the turntable fixture
 fixture_images/                    Screenshots of the CAD model
@@ -105,8 +111,10 @@ Capture (needs the Kinect working; test it with `freenect-glview` first):
 source ../env.sh
 cd host
 python3 capture.py --port /dev/ttyUSB0 --out ../scans/test --poses 12 --avg 5   # quick test
-python3 capture.py --port /dev/ttyUSB0 --out ../scans/mug  --poses 48 --avg 10  # real scan
+python3 -u capture.py --port /dev/ttyUSB0 --out ../scans/part --poses 72 --avg 5  # real scan (about 8 min)
 ```
+
+Close `preview.py` / `freenect-glview` first (otherwise `LIBUSB_ERROR_BUSY`). The script streams for 45 s before pose 0 (`--warmup`): exposure and depth drift for the first poses otherwise. After 30 degrees it compares the colour image with pose 0 and **aborts if nothing changed** (platter not turning: 12 V supply, driver, gear). `--allow-static` overrides that for a perfectly symmetric, unmarked object. More depth averaging (`--avg`) barely helps: the Kinect's depth steps are the same on every frame of a static view.
 
 Output per pose: `depth_NNN.png` (16-bit, millimetres, registered to colour, 0 = invalid), `color_NNN.png`, plus `meta.json` with the angles and assumed Kinect intrinsics. The platter always rotates forward only, so gear backlash is consistent.
 
@@ -115,33 +123,98 @@ Output per pose: `depth_NNN.png` (16-bit, millimetres, registered to colour, 0 =
 ```bash
 source env.sh
 .venv/bin/python host/reconstruct.py scans/mug
+.venv/bin/python host/measure.py scans/mug/recon/mesh_open.stl     # dimensions of flats and bores
 ```
 
 (`.venv` has Open3D: `python3 -m venv --system-site-packages .venv && .venv/bin/pip install open3d`.)
 
-1. The first run opens frame 0 and asks for two clicks: a **bare spot on the platter top** (gives the platter plane / "up") and the **middle of the object** (first guess of the rotation axis). They are saved in `setup.json`; use `--reselect` to redo them, or `--platter-px U V --object-px U V` to skip the window.
-2. The axis position and tilt, and the rotation direction, are refined from the data (the known angles must make all poses overlap). This takes about 2 minutes; `--reuse-axis` skips it on later runs.
-3. Each frame is cropped to a cylinder around the axis (`--radius`, `--min-height`, `--max-height`), then fused with a TSDF volume (`--voxel`, default 2 mm).
-4. The mesh is made **watertight** (`closemesh.py`): the open bottom is extended straight down to the platter (z = 0) and closed flat; hidden cavities such as the inside of a mug are extended down to a floor at `--floor` mm (default 8, a guess because the camera cannot see it); small holes are filled; any triangles that cut through each other are removed and re-filled. `--no-close` keeps the open scan surface.
-5. Output goes to `<scan>/recon/`: `mesh.ply` (colour), `mesh.stl`, `points.ply`, `axis.json`, `preview.png`. The mesh is in **mm, Z up, origin on the platter at the axis**.
+1. The first run opens frame 0 and asks for two clicks: a **bare spot on the platter top** (gives the platter plane / "up") and the **middle of the object** (first guess of the rotation axis). They are saved in `setup.json`; use `--reselect` to redo them, or `--platter-px U V --object-px U V` to skip the window. The second click only has to be roughly right: the axis search covers +-90 mm.
+2. The axis position, tilt and rotation direction are found from the data (`host/axiscal.py`: dense clouds, point-to-plane residuals, a global search, then an ICP-style fit). `--reuse-axis` skips it on later runs. Calibrate once on an **asymmetric, off-centre** object and reuse the axis for everything else while the camera and turntable stay put: a symmetric object (mug, bottle) carries almost no information about the axis position or rotation direction (the program warns when the direction is not clear-cut).
+3. Each frame is cropped to a cylinder around the axis, glancing-angle pixels are dropped (`--grazing`), and the frames are fused with a TSDF volume (`--voxel` 1 mm, `--trunc` 3 voxels, which gave the least bias on real scans; the voxel grows automatically for big objects).
+4. `mesh_open.stl` is the scanned surface only, **use this for measuring**. `mesh.ply/stl` is closed for printing and editing: `--close poisson` (default) is always closed and manifold but rounds sharp edges by about 0.1 mm and thickens thin walls by about 0.2 mm; `--close patch` fills holes triangle by triangle (sharper, may fail); `--no-close` skips it.
+5. Output goes to `<scan>/recon/`: `mesh_open.stl`, `mesh.ply`, `mesh.stl`, `points.ply`, `axis.json`, `preview.png`. Units are **mm, Z up, origin on the platter at the axis**.
 
-`--smooth N` (Taubin) is off by default because it creates self-intersections, so the mesh would then fail the watertight test; smooth in Blender instead. To close an existing mesh: `.venv/bin/python host/closemesh.py scans/mug/recon/mesh.ply`.
+`--diag` prints the registration residual against the angular separation of frame pairs: flat means sensor noise, rising means pose or axis error.
 
-Notes: Open3D 0.20's `ScalableTSDFVolume` returns an empty mesh, so a `UniformTSDFVolume` sized to the object is used (capped at 256^3 voxels). The rotation direction is auto-detected; a near-symmetric object (bottle, vase) cannot confirm it, so check the direction on an asymmetric object.
+Intrinsics come from `host/kinect_calib.json` when it exists (see Scale calibration), else from `meta.json`; `--fx/--fy/--cx/--cy` override both. Simulated scans always use their own values.
+
+`--smooth N` (Taubin) is off by default because it creates self-intersections; smooth in Blender instead.
+
+### Measuring
+
+`host/measure.py` prints the bounding box and fits planes and cylinders to the surface: diameters, flatness, and distances between parallel faces (wall thickness, slot width, height of a step). A fit over thousands of points is far better than picking two vertices (on the simulated test part it recovers 24.01 mm for a 24 mm boss and 11.99 mm for a 12 mm slot).
+
+### Checking accuracy (no hardware needed)
+
+`tools/` holds a benchmark with a **known answer**:
+
+```bash
+.venv/bin/python tools/sim_scan.py scans/sim_a --poses 72 --avg 30      # render a Kinect-like scan of a test part
+.venv/bin/python host/reconstruct.py scans/sim_a                          # reconstruct it
+.venv/bin/python tools/evaluate.py scans/sim_a                            # compare with the true part
+.venv/bin/python tools/holdout.py scans/x --recon scans/x/h              # real scans: predict frames the mesh never saw
+```
+
+`holdout.py` works on real scans: build the mesh from the even frames (`reconstruct.py --frame-step 2`), then it predicts the odd frames' depth and reports the error (RMS, median, bias, share of unexplained pixels). It catches wrong rotation direction, bad axis and eroded surfaces, but **not a wrong scale** (focal length), which needs a measured gauge (below).
+
+### What the simulator says (72 poses, part with a 2 mm fin, a 12 mm slot, a 24 mm boss)
+
+| change | surface error vs truth |
+|---|---|
+| old defaults: 2 mm voxel, truncation 10 mm | 1.4 mm RMS, slot 9.6 instead of 12, fin lost |
+| 1 mm voxel, truncation 2-2.5 voxels | 0.11-0.15 mm RMS, slot 11.99, fin 2.0-2.3 |
+| old axis calibration | axis wrong by 23 mm (it measured sampling density) |
+| new axis calibration | axis within 0.15 mm / 0.01 deg, direction 3.7x better than the wrong one |
+| averaging 1 vs 30 depth frames per pose | 0.16 vs 0.12 mm (fusing 72 poses already averages) |
+| 36 vs 72 poses, camera at 0.65 vs 0.9 m | no meaningful difference |
+| turntable angle error 0.3 deg (1 sigma) | none |
+| **focal length 2 % wrong** | **0.55 mm RMS, a 24 mm boss measures 23.35** |
+
+So once the pipeline is right the sensor noise is not the limit; a wrong **focal length / scale** is. The real Kinect's depth noise after 30-frame averaging was measured at 0.31 mm at 0.75 m, the same level the simulator uses.
+
+### Scale calibration with the marker sheet (once per Kinect)
+
+The pipeline assumed fx = fy = 525 (typical Kinect values). This unit's real value is **513**: with 525, every scan came out about 2 % too small. The scan itself cannot reveal a scale error, so a printed reference is used:
+
+1. `python3 tools/make_markers.py` writes `tools/marker_sheet_A4.pdf`: a 200 mm disc with six 35 mm ArUco markers in a ring and a 100 mm scale bar. Print it at 100 % on matt paper, measure the bar with a ruler (here it was 101 mm, so `--print-scale 1.01`), cut out the disc and stick it flat on the platter.
+2. Scan any object on it, then:
+   ```bash
+   cd host
+   python3 markers.py ../scans/NAME --print-scale 1.01 --solve-fx --save
+   ```
+   This finds the fx at which the marker ring measures its printed radius, writes `host/kinect_calib.json` (used by `reconstruct.py` from then on), and prints a turntable check (direction, angle error per frame, wobble).
+3. Redo it after moving the Kinect a lot or changing the sheet. Keep the sheet on the platter anyway: it gives good depth where the black platter gave none.
+
+What the markers showed on the first run (`scans/mk1`): a full turn is within 0.06 % of commanded, angle error 0.28 deg RMS (about 0.25 mm at 50 mm from the axis), platter wobble 0.24 mm. The mechanics are not the limit.
+
+Do **not** use the axis from the markers for fusion (`--write-axis` is kept for experiments). Markers are found in the colour image, and the Kinect's colour-to-depth registration is off by a few pixels, which put that axis 6 mm away from the data-based one and gave a bloated mesh. The ring radius is a centre-to-centre distance, so the same offset barely affects the scale. The marker side lengths read about 6 % small (blurred, foreshortened corners), so the ring is used, not the sides.
+
+### Real-scan results (wooden test part, camera 0.55 m, 72 poses, fx 513)
+
+| feature | scan | ruler |
+|---|---|---|
+| width | 73.3-75.0 mm | 73.0 mm |
+| height | 72.05 mm | 72.5 mm |
+| slot round end | 26.8 mm (at fx 525) | 27 mm |
+| outer depth | 42-44 mm | 39 mm flat-to-flat (not yet matched to the same faces) |
+
+Fitted flat faces have 0.15-0.19 mm RMS flatness, so the fused surface is smooth; the frame-to-frame registration residual is about 0.8 mm (sensor noise), and the axis calibration fits to about 0.9 mm.
 
 ## Scan setup notes
 
-- Turntable axis about 1.0–1.1 m from the Kinect; sensor 30–40 cm above the object, tilted down 20–30°.
+- Camera about 0.55 m from the object (the Kinect reads nothing closer than about 0.5 m), 30-40 cm above it, tilted down 20-35°. Closer is better: depth resolution goes with the square of the distance.
+- `capture.py` aborts if the platter does not turn; the marker sheet makes sure there is always something asymmetric to see.
+- Keep the marker sheet on the platter: the black platter top returns almost no depth, so its plane cannot be measured without it. Keep the object inside the clear centre (about 95 mm).
 - Plain matte background, no direct sunlight. Spray shiny or dark objects with matte developer spray.
-- Under about 5 mm, detail is lost; expect about 3–5 mm accuracy on 30–50 cm objects.
+- Expect about 0.5 mm on well-viewed matte surfaces of small objects with the scale calibrated (checked so far with a ruler only), and a few mm on large (30-50 cm) objects. Not suited for tolerances below about 0.5 mm.
 
 ## Status
 
 - [x] Turntable mechanics, electronics, firmware, host driver (tested)
 - [x] Kinect Python wrapper built; depth and colour frames read OK
 - [x] Capture script tested end to end (48 poses, averaged depth)
-- [ ] Kinect calibration (intrinsics are typical defaults)
+- [x] Kinect scale calibration from the marker sheet (fx = fy = 513, host/kinect_calib.json); checked with a ruler, not yet with calipers
 - [x] Turntable-axis calibration from the data (host/reconstruct.py)
-- [x] Open3D reconstruction, verified on an asymmetric mug: width within 1%, height about 3 mm short (thin rim eroded)
-- [x] Watertight mesh (closemesh.py)
+- [x] Open3D reconstruction, checked against ground truth in simulation (tools/) and on a real scan against ruler measurements (about 0.5 mm; one dimension unexplained)
+- [x] Watertight mesh (Poisson, closemesh.py), `mesh_open.stl` for measuring, `measure.py` for dimensions
 - [ ] Second-pass scan to cover the underside, and mesh merging

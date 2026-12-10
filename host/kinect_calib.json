@@ -1,0 +1,7 @@
+{
+  "fx": 513.0,
+  "fy": 513.0,
+  "cx": 319.5,
+  "cy": 239.5,
+  "source": "markers.py --solve-fx on mk1, print scale 1.01"
+}

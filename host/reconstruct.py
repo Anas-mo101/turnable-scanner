@@ -24,11 +24,15 @@ import time
 import cv2
 import numpy as np
 import open3d as o3d
-from closemesh import close_mesh, report as mesh_report
+from axiscal import Calibrator, depth_normals, make_cloud
+from closemesh import close_mesh, is_closed, poisson_close, report as mesh_report
 from scipy.optimize import minimize
 from scipy.spatial import cKDTree
 
 # ---------------------------------------------------------------- geometry helpers
+
+
+CALIB_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "kinect_calib.json")
 
 
 def normalize(v):
@@ -154,7 +158,7 @@ def object_cloud(P, mask, npts, rng):
 
 # ---------------------------------------------------------------- axis calibration
 
-MAX_RES = 256  # TSDF volume resolution cap (256^3 voxels)
+MAX_RES = 320  # TSDF volume resolution cap (320^3 voxels, about 1 GB)
 TAU = 0.008  # residuals are clipped at 8 mm so non-overlapping parts do not dominate
 
 
@@ -251,19 +255,36 @@ def main():
     ap.add_argument("--radius", type=float, default=0.20, help="crop radius around the axis, metres (default 0.20)")
     ap.add_argument("--min-height", type=float, default=0.006, help="ignore everything lower than this above the platter, metres")
     ap.add_argument("--max-height", type=float, default=0.60, help="ignore everything higher than this, metres")
-    ap.add_argument("--voxel", type=float, default=0.002, help="TSDF voxel size, metres (default 2 mm)")
+    ap.add_argument("--voxel", type=float, default=0.001,
+                    help="TSDF voxel size, metres (default 1 mm; grows automatically for objects larger than ~25 cm)")
+    ap.add_argument("--min-piece", type=float, default=0.01,
+                    help="keep every separate mesh piece with at least this fraction of the largest piece's triangles (default 0.01)")
+    ap.add_argument("--grazing", type=float, default=0.25,
+                    help="drop pixels where the surface is seen at a glancing angle: |cos(angle between normal and ray)| "
+                         "below this (default 0.25 = beyond ~75 degrees). They are noisy and bleed outward at silhouettes; "
+                         "other poses see the same surface head-on. 0 = keep everything.")
+    ap.add_argument("--frame-step", type=int, default=1, help="use every Nth frame only (for hold-out tests)")
+    ap.add_argument("--frame-offset", type=int, default=0, help="first frame used when --frame-step > 1")
+    ap.add_argument("--trunc", type=float, default=3.0,
+                    help="TSDF truncation distance in voxels (default 2.5). Large values blur thin walls and erode edges "
+                         "(5 voxels at 2 mm cost 1.4 mm RMS in simulation, 2.5 voxels at 1 mm cost 0.15 mm)")
     ap.add_argument("--smooth", type=int, default=0,
                     help="Taubin smoothing iterations (default 0 = off). Smoothing tends to create self-intersections, "
                          "so the mesh may then fail the watertight test.")
-    ap.add_argument("--no-close", action="store_true", help="do not close holes (keep the open scan surface)")
+    ap.add_argument("--no-close", action="store_true", help="do not close the mesh (keep only the open scan surface)")
+    ap.add_argument("--close", choices=["poisson", "patch"], default="poisson",
+                    help="how to make the mesh watertight: poisson (default, always closed, ~0.1 mm extra rounding) or "
+                         "patch (triangle-level hole filling, sharper but may fail)")
     ap.add_argument("--floor", type=float, default=8.0,
                     help="height of the floor of hidden cavities (e.g. inside a mug), mm; it cannot be seen, so it is a guess")
     ap.add_argument("--calib-points", type=int, default=1200, help="points per frame used for axis calibration")
     ap.add_argument("--reuse-axis", action="store_true", help="use the axis saved by a previous run (skips the slow calibration)")
+    ap.add_argument("--diag", action="store_true", help="print registration residual versus angular separation")
     ap.add_argument("--no-calib", action="store_true", help="skip the axis refinement, use the clicked guess")
     ap.add_argument("--units", choices=["mm", "m"], default="mm")
     for k, v in dict(fx=525.0, fy=525.0, cx=319.5, cy=239.5).items():
-        ap.add_argument(f"--{k}", type=float, default=None, help=f"override intrinsic {k} (default: meta.json, else {v})")
+        ap.add_argument(f"--{k}", type=float, default=None,
+                        help=f"override intrinsic {k} (default: host/kinect_calib.json, else meta.json, else {v})")
     args = ap.parse_args()
 
     t0 = time.time()
@@ -278,10 +299,13 @@ def main():
     out = args.out or os.path.join(scan, "recon")
     os.makedirs(out, exist_ok=True)
     meta = json.load(open(os.path.join(scan, "meta.json")))
-    thetas = np.radians(np.array(meta["angles_deg"], dtype=float))
+    sel_frames = list(range(args.frame_offset, len(meta["angles_deg"]), args.frame_step))
+    thetas = np.radians(np.array(meta["angles_deg"], dtype=float))[sel_frames]
     nfr = len(thetas)
 
     K = dict(meta.get("intrinsics_assumed", {}))
+    if os.path.exists(CALIB_PATH) and "sim" not in meta:      # calibrated values (markers.py --solve-fx --save)
+        K.update({k: v for k, v in json.load(open(CALIB_PATH)).items() if k in ("fx", "fy", "cx", "cy")})
     for k in ("fx", "fy", "cx", "cy"):
         if getattr(args, k) is not None:
             K[k] = getattr(args, k)
@@ -290,7 +314,7 @@ def main():
     print(f"{nfr} frames, intrinsics fx={K['fx']} fy={K['fy']} cx={K['cx']} cy={K['cy']}")
 
     depths, colors = [], []
-    for i in range(nfr):
+    for i in sel_frames:
         d = cv2.imread(os.path.join(scan, f"depth_{i:03d}.png"), cv2.IMREAD_UNCHANGED)
         depths.append(clean_depth(d))
         colors.append(cv2.imread(os.path.join(scan, f"color_{i:03d}.png")))
@@ -350,7 +374,8 @@ def main():
     if args.reuse_axis and saved_axis:
         a = json.load(open(saved_axis))
         n_ax, c_ax, sign = np.array(a["n"]), np.array(a["c"]), int(a["sign"])
-        rms0, rms1 = a["residual_mm_before"] / 1000, a["residual_mm_after"] / 1000
+        rms0 = float("nan") if a.get("residual_mm_before") is None else a["residual_mm_before"] / 1000
+        rms1 = float("nan") if a.get("residual_mm_after") is None else a["residual_mm_after"] / 1000
         print(f"reusing the saved axis from {saved_axis} (direction {sign:+d})")
     elif args.no_calib:
         sign = +1
@@ -358,30 +383,52 @@ def main():
         rms0 = rms1 = float("nan")
     else:
         print("collecting object points for calibration...")
-        clouds = []
-        for i in range(nfr):
-            P, V = pts_cam[i]
-            m = crop_mask(P, V, n, c0, args.radius, args.min_height, args.max_height)
-            clouds.append(object_cloud(P, m, args.calib_points, rng))
+
+        def collect(nn, cc):
+            cl, nl = [], []
+            for i in range(nfr):
+                P, V = pts_cam[i]
+                nrm, okn = depth_normals(P, V)
+                m = crop_mask(P, V, nn, cc, args.radius, args.min_height, args.max_height) & okn
+                pts, nr = make_cloud(P, nrm, m, voxel=0.002, max_points=args.calib_points * 4, rng=rng)
+                cl.append(pts)
+                nl.append(nr)
+            return cl, nl
+
+        clouds, norms = collect(n, c0)
         sizes = [len(c) for c in clouds]
         print(f"   points per frame: min {min(sizes)}, median {int(np.median(sizes))}, max {max(sizes)}")
         if min(sizes) < 100:
             raise SystemExit("some frames have almost no object points: check --radius, --min-height and the clicks")
-        offsets = [1, 4, 12] if nfr >= 24 else [1, max(1, nfr // 4)]
-        print("calibrating the rotation axis (this takes a minute)...")
-        n_ax, c_ax, sign, rms0, rms1 = calibrate(n, c0, clouds, thetas, offsets)
-        # second round with a crop around the refined axis
-        clouds = []
-        for i in range(nfr):
-            P, V = pts_cam[i]
-            m = crop_mask(P, V, n_ax, c_ax, args.radius, args.min_height, args.max_height)
-            clouds.append(object_cloud(P, m, args.calib_points, rng))
-        print("second round:")
-        n_ax, c_ax, sign, _, rms1 = calibrate(n_ax, c_ax, clouds, thetas, offsets)
+        offsets = [1, 3, 8] if nfr >= 24 else [1, max(1, nfr // 4)]
+        print("calibrating the rotation axis (global search, then refinement)...")
+        cal = Calibrator(clouds, norms, thetas, offsets)
+        n_ax, c_ax, sign, rms1, frac, ratio = cal.run(n, c0)
+        # second round: new crop around the refined axis, fine refinement only
+        clouds, norms = collect(n_ax, c_ax)
+        cal = Calibrator(clouds, norms, thetas, offsets)
+        n_ax, c_ax, rms1, frac = cal.refine(n_ax, c_ax, sign)
+        rms0 = float("nan")
+        rms1 = rms1
         move = np.linalg.norm(c_ax - c0) * 1000
-        print(f"   axis moved {move:.1f} mm from the click guess; final residual {rms1 * 1000:.2f} mm")
+        print(f"   axis moved {move:.1f} mm from the click guess; surface agreement {rms1 * 1000:.2f} mm RMS "
+              f"({100 * frac:.0f}% of points matched), direction {sign:+d} is {ratio:.1f}x better than {-sign:+d}")
+        if ratio < 1.5:
+            print("   WARNING: the rotation direction is not clear-cut; the object may be too symmetric or too flat")
+        if args.diag:
+            print("   diagnostic: registration residual by angular separation (flat = sensor noise, rising = pose/axis error)")
+            for k in (1, 2, 4, 8, 16, 32):
+                if k >= nfr:
+                    continue
+                corr = cal.correspondences(n_ax, c_ax, sign, [(i, (i + k) % nfr) for i in range(nfr)])
+                r = cal.residuals(np.zeros(4), n_ax, c_ax, sign, corr)
+                inl = np.abs(r) < 0.004
+                print(f"      {k * 360.0 / 72:6.1f} deg apart: rms {1000 * np.sqrt(np.mean(r[inl] ** 2)):.2f} mm  "
+                      f"median {1000 * np.median(r):+.2f}  matched {100 * inl.mean():.0f}% of {len(r)}")
     json.dump({"n": n_ax.tolist(), "c": c_ax.tolist(), "sign": sign,
-               "residual_mm_before": rms0 * 1000, "residual_mm_after": rms1 * 1000}, open(axis_path, "w"), indent=2)
+               "residual_mm_before": None if rms0 != rms0 else rms0 * 1000,
+               "residual_mm_after": None if rms1 != rms1 else rms1 * 1000,
+               "intrinsics": {k: K[k] for k in ("fx", "fy", "cx", "cy")}}, open(axis_path, "w"), indent=2)
 
     # ---- crop every frame to the object and work out where the object is in frame-0 coordinates
     # (Open3D 0.20's ScalableTSDFVolume returns an empty mesh, so a UniformTSDFVolume is used,
@@ -394,6 +441,10 @@ def main():
     for i in range(nfr):
         P, V = pts_cam[i]
         m = crop_mask(P, V, n_ax, c_ax, args.radius, args.min_height, args.max_height)
+        if args.grazing > 0:
+            nrm, okn = depth_normals(P, V)
+            ray = P / np.maximum(np.linalg.norm(P, axis=-1, keepdims=True), 1e-9)
+            m &= okn & (np.abs(np.sum(nrm * ray, axis=-1)) >= args.grazing)
         cnt, lab, stats, _ = cv2.connectedComponentsWithStats(m.astype(np.uint8), connectivity=8)
         for k in range(1, cnt):                              # drop tiny speckles
             if stats[k, cv2.CC_STAT_AREA] < 150:
@@ -425,7 +476,7 @@ def main():
     lap('cropped frames')
     intr = o3d.camera.PinholeCameraIntrinsic(K["width"], K["height"], K["fx"], K["fy"], K["cx"], K["cy"])
     vol = o3d.pipelines.integration.UniformTSDFVolume(
-        length=side, resolution=res, sdf_trunc=5 * voxel,
+        length=side, resolution=res, sdf_trunc=args.trunc * voxel,
         color_type=o3d.pipelines.integration.TSDFVolumeColorType.RGB8,
         origin=centre - side / 2)
     for i in range(nfr):
@@ -445,7 +496,10 @@ def main():
     # keep the largest connected piece
     tri_cl, n_tri, _ = mesh.cluster_connected_triangles()
     tri_cl, n_tri = np.asarray(tri_cl), np.asarray(n_tri)
-    mesh.remove_triangles_by_mask(tri_cl != n_tri.argmax())
+    keep_ids = np.where(n_tri >= args.min_piece * n_tri.max())[0]
+    if len(keep_ids) > 1:
+        print(f"   keeping {len(keep_ids)} separate pieces (sizes {sorted(n_tri[keep_ids].tolist(), reverse=True)})")
+    mesh.remove_triangles_by_mask(~np.isin(tri_cl, keep_ids))
     mesh.remove_unreferenced_vertices()
     if args.smooth > 0:
         mesh = mesh.filter_smooth_taubin(number_of_iterations=args.smooth)
@@ -462,10 +516,20 @@ def main():
     T[:3, :3] = scale * M
     T[:3, 3] = -scale * (M @ c_ax)
     mesh.transform(T)
+    o3d.io.write_triangle_mesh(os.path.join(out, "mesh_open.stl"), mesh)       # the scanned surface only: use this for measuring
     if not args.no_close:
-        print("closing holes...")
+        print(f"closing the mesh ({args.close})...")
         unit_scale = 1.0 if args.units == "mm" else 0.001
-        mesh = close_mesh(mesh, floor=args.floor, scale=unit_scale)
+        if args.close == "poisson":
+            mm = o3d.geometry.TriangleMesh(mesh)
+            if args.units == "m":
+                mm.scale(1000.0, center=(0, 0, 0))
+            mm = poisson_close(mm)
+            if args.units == "m":
+                mm.scale(0.001, center=(0, 0, 0))
+            mesh = mm
+        else:
+            mesh = close_mesh(mesh, floor=args.floor, scale=unit_scale)
         mesh_report(mesh, unit_scale)
     pc = np.vstack(all_pts)
     pcd = o3d.geometry.PointCloud(o3d.utility.Vector3dVector(pc[:, :3]))
@@ -480,14 +544,15 @@ def main():
     lo, hi = v.min(0), v.max(0)
     print(f"mesh: {len(mesh.vertices)} vertices, {len(mesh.triangles)} triangles, units {args.units}")
     print(f"size  x {hi[0] - lo[0]:.1f}  y {hi[1] - lo[1]:.1f}  z {hi[2] - lo[2]:.1f} {args.units} (z = height above platter)")
-    print(f"watertight: {mesh.is_watertight()}")
-    if args.smooth > 0 and not mesh.is_watertight():
+    print(f"watertight (closed and manifold): {is_closed(mesh)}")
+    if args.smooth > 0 and not is_closed(mesh):
         print("   note: smoothing can create self-intersections; try --smooth 0 for a guaranteed clean mesh")
 
     lap('saved files')
     # ---- quick preview picture: shaded views of the mesh
     try:
-        cv2.imwrite(os.path.join(out, "preview.png"), render_views(mesh))
+        small = mesh.simplify_quadric_decimation(60000) if len(mesh.triangles) > 60000 else mesh   # keeps the painter's-algorithm preview quick
+        cv2.imwrite(os.path.join(out, "preview.png"), render_views(small))
     except Exception as e:                                   # preview is optional
         print("preview skipped:", e)
 

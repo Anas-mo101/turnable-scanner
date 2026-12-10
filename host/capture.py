@@ -15,7 +15,7 @@ Put the platter on its start mark BEFORE running: the start pose is angle 0.
 """
 import argparse
 import json
-import os
+import os, sys
 import time
 
 import cv2
@@ -40,6 +40,20 @@ def grab_averaged_depth(n, min_valid_frac=0.5, max_std_mm=8.0):
     return np.where(keep, mean, 0).round().astype(np.uint16)
 
 
+def changed_pixels(a, b, thresh_mm=3):
+    """Number of centre-region pixels whose depth differs by more than thresh_mm between two frames."""
+    h, w = a.shape
+    sl = (slice(h // 4, 3 * h // 4), slice(w // 4, 3 * w // 4))
+    a, b = a[sl].astype(np.int32), b[sl].astype(np.int32)
+    ok = (a > 0) & (b > 0)
+    return int((np.abs(a - b)[ok] > thresh_mm).sum())
+
+
+def _gray(img):
+    g = cv2.cvtColor(cv2.resize(img, (640, 480)), cv2.COLOR_BGR2GRAY)
+    return cv2.GaussianBlur(g, (5, 5), 0).astype(int)[120:360, 160:480]
+
+
 def grab_color():
     rgb, _ts = freenect.sync_get_video()
     return cv2.cvtColor(rgb, cv2.COLOR_RGB2BGR)
@@ -52,6 +66,8 @@ def main():
     ap.add_argument("--poses", type=int, default=48, help="poses per full turn")
     ap.add_argument("--avg", type=int, default=10, help="depth frames averaged per pose")
     ap.add_argument("--settle", type=int, default=500, help="ms to wait after each move")
+    ap.add_argument("--allow-static", action="store_true", help="do not abort when the scene does not change while turning")
+    ap.add_argument("--warmup", type=float, default=45.0, help="seconds to stream before pose 0")
     ap.add_argument("--speed", type=float, default=15.0, help="platter deg/s")
     args = ap.parse_args()
 
@@ -59,14 +75,19 @@ def main():
     step_deg = 360.0 / args.poses
 
     # Kinect needs a moment, and the first frames are often stale.
-    for _ in range(5):
+    # Exposure and depth drift for the first poses, so stream for a while first.
+    t_end = time.time() + args.warmup
+    while time.time() < t_end or time.time() < t_end + 1:
         freenect.sync_get_depth(0, freenect.DEPTH_REGISTERED)
         freenect.sync_get_video()
+        if time.time() >= t_end:
+            break
 
     with Turntable(args.port) as tt:
         tt.speed(args.speed)
         tt.settle(args.settle)
         angles = []
+        first_depth, first_gray, motion_checked = None, None, False
         for i in range(args.poses):
             if i > 0:
                 tt.step(step_deg)                  # forward only: keeps gear backlash consistent
@@ -75,7 +96,27 @@ def main():
             for _ in range(2):                     # drop frames captured during the move
                 freenect.sync_get_depth(0, freenect.DEPTH_REGISTERED)
             depth = grab_averaged_depth(args.avg)
+            if i == 0:
+                first_depth = depth
             color = grab_color()
+            if i == 0:
+                first_gray = _gray(color)
+            elif not motion_checked and angle >= 30:
+                # Is the platter really turning?  After 30 degrees the picture of the object must have changed.
+                # Colour, not depth: depth drifts for the first minute after the Kinect starts.
+                motion_checked = True
+                moved = int((np.abs(_gray(color) - first_gray) > 25).sum())
+                if moved < 300:
+                    print("\n" + "!" * 78)
+                    print(f"!! after {angle:.0f} degrees the picture is unchanged ({moved} pixels differ): the platter is NOT turning.")
+                    print("!! Check the 12 V motor supply, the driver enable, the motor cable and the gear mesh.")
+                    print("!" * 78 + "\n")
+                    if not args.allow_static:
+                        tt.goto(0)
+                        sys.exit("Aborted: nothing moved. Fix the turntable, or pass --allow-static if the object "
+                                 "is perfectly rotationally symmetric and has no marks.")
+                else:
+                    print(f"   rotation check OK: {moved} pixels changed after {angle:.0f} degrees")
             cv2.imwrite(os.path.join(args.out, f"depth_{i:03d}.png"), depth)
             cv2.imwrite(os.path.join(args.out, f"color_{i:03d}.png"), color)
             angles.append(angle)

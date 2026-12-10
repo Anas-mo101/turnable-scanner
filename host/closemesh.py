@@ -20,11 +20,23 @@ import numpy as np
 import open3d as o3d
 
 
+def is_closed(mesh):
+    """Fast test: no open edges and every edge/vertex is manifold. (Open3D's is_watertight() also runs a
+    self-intersection test that takes minutes on big meshes.)"""
+    return bool(mesh.is_edge_manifold(allow_boundary_edges=False) and mesh.is_vertex_manifold())
+
+
 def boundary_loops(triangles):
-    """Directed boundary loops (a->b follows the winding of the triangle that owns the edge)."""
-    directed = set()
-    for a, b, c in triangles:
-        directed.update(((a, b), (b, c), (c, a)))
+    """Directed boundary loops (a->b follows the winding of the triangle that owns the edge).
+    The boundary edges are found with numpy (fast on meshes with hundreds of thousands of triangles)."""
+    t = np.asarray(triangles, dtype=np.int64).reshape(-1, 3)
+    if len(t) == 0:
+        return []
+    ea = np.concatenate([t[:, 0], t[:, 1], t[:, 2]])
+    eb = np.concatenate([t[:, 1], t[:, 2], t[:, 0]])
+    N = int(t.max()) + 1
+    bd = ~np.isin(eb * N + ea, ea * N + eb)                  # edge (a,b) has no opposite twin (b,a)
+    directed = set(zip(ea[bd].tolist(), eb[bd].tolist()))
     nxt = defaultdict(list)
     for a, b in directed:
         if (b, a) not in directed:
@@ -230,9 +242,10 @@ def repair_self_intersections(mesh, rounds=4, verbose=True):
 
 def report(mesh, scale=1.0):
     v, t = np.asarray(mesh.vertices), np.asarray(mesh.triangles)
+    si = mesh.is_self_intersecting() if len(t) <= 40000 else "not tested (large mesh)"
     print(f"   edge-manifold {mesh.is_edge_manifold()}, vertex-manifold {mesh.is_vertex_manifold()}, "
-          f"open loops {len(boundary_loops([tuple(x) for x in t]))}, "
-          f"self-intersecting {mesh.is_self_intersecting()}, watertight {mesh.is_watertight()}")
+          f"open loops {len(boundary_loops(t))}, "
+          f"self-intersecting {si}, closed and manifold {is_closed(mesh)}")
     vol = signed_volume(v, t) / scale ** 3
     print(f"   volume {vol / 1000:.1f} cm^3")
 
@@ -259,3 +272,92 @@ def main():
 
 if __name__ == "__main__":
     main()
+
+
+def poisson_close(mesh, depth=9, spacing=0.35, trim=0.0, verbose=True):
+    """Watertight version of an open scan mesh (Z up, millimetres, platter at z = 0) via Poisson reconstruction.
+
+    The scanned surface is resampled into an oriented point set; the open base loop is extended straight down
+    to the platter and closed with a flat bottom (also as points); Poisson then returns a closed, manifold
+    surface through all of it.  Smooth and always watertight (unlike patching holes triangle by triangle), at
+    the price of ~0.1-0.3 mm of extra rounding on sharp edges, so keep the open mesh for measuring.
+    """
+    import cv2
+    v = np.asarray(mesh.vertices)
+    t = np.asarray(mesh.triangles)
+    n_pts = int(min(900000, max(50000, mesh.get_surface_area() / spacing ** 2)))
+    s = mesh.sample_points_uniformly(n_pts, use_triangle_normal=True)
+    pts, nrm = [np.asarray(s.points)], [np.asarray(s.normals)]
+    zmin = v[:, 2].min()
+    for loop in boundary_loops(t):
+        lp = v[loop]
+        if lp[:, 2].mean() > zmin + 15.0 or len(lp) < 20:
+            continue                                                  # only the base loop(s) are extended
+        z0 = float(np.median(lp[:, 2]))
+        xy = lp[:, :2]
+        area = 0.5 * np.sum(xy[:, 0] * np.roll(xy[:, 1], -1) - np.roll(xy[:, 0], -1) * xy[:, 1])
+        # wall from the loop down to z = 0, outward normals
+        e = np.roll(xy, -1, axis=0) - xy
+        out = np.stack([e[:, 1], -e[:, 0]], axis=1) * (1.0 if area > 0 else -1.0)
+        out /= np.linalg.norm(out, axis=1, keepdims=True) + 1e-12
+        for a, b, o in zip(xy, np.roll(xy, -1, axis=0), out):
+            ln = np.linalg.norm(b - a)
+            for u in np.arange(0, ln, spacing):
+                p = a + (b - a) * (u / max(ln, 1e-9))
+                for z in np.arange(0.0, z0, spacing):
+                    pts.append(np.array([[p[0], p[1], z]]))
+                    nrm.append(np.array([[o[0], o[1], 0.0]]))
+        # flat bottom: rasterise the polygon
+        lo = xy.min(0) - 1
+        W, H = np.ceil((xy.max(0) + 1 - lo) / spacing).astype(int)
+        img = np.zeros((H, W), np.uint8)
+        cv2.fillPoly(img, [np.round((xy - lo) / spacing).astype(np.int32)], 1)
+        yy, xx = np.nonzero(img)
+        g = np.c_[lo[0] + xx * spacing, lo[1] + yy * spacing, np.zeros(len(xx))]
+        pts.append(g)
+        nrm.append(np.tile([0.0, 0.0, -1.0], (len(g), 1)))
+    pcd = o3d.geometry.PointCloud(o3d.utility.Vector3dVector(np.vstack(pts)))
+    pcd.normals = o3d.utility.Vector3dVector(np.vstack(nrm))
+    m, dens = o3d.geometry.TriangleMesh.create_from_point_cloud_poisson(pcd, depth=depth, scale=1.05, linear_fit=True)
+    dens = np.asarray(dens)
+    if trim > 0:
+        m.remove_vertices_by_mask(dens < np.quantile(dens, trim))
+    m.remove_degenerate_triangles()
+    m.remove_duplicated_vertices()
+    m.remove_non_manifold_edges()                                     # Poisson leaves a handful of these
+    m.remove_unreferenced_vertices()
+    for _ in range(8):                                                # patch the tiny holes that leaves
+        loops = [lp for lp in boundary_loops(np.asarray(m.triangles)) if len(lp) <= 60]
+        if not loops:
+            break
+        vv, tt = np.asarray(m.vertices), np.asarray(m.triangles)
+        bad = np.zeros(len(vv), bool)
+        for lp in loops:
+            bad[lp] = True
+        keep = ~bad[tt].any(axis=1)                                   # drop every triangle touching a tiny hole
+        tt = tt[keep]
+        m = o3d.geometry.TriangleMesh(o3d.utility.Vector3dVector(vv), o3d.utility.Vector3iVector(tt))
+        m.remove_non_manifold_edges()
+        tt = np.asarray(m.triangles).tolist()
+        extra = []
+        for lp in [lp for lp in boundary_loops(np.asarray(m.triangles)) if len(lp) <= 120]:
+            if len(lp) == 3:
+                tt.append([lp[0], lp[2], lp[1]])
+                continue
+            c = vv[lp].mean(0)
+            extra.append(c)
+            ci = len(vv) + len(extra) - 1
+            for a_, b_ in zip(lp, lp[1:] + lp[:1]):
+                tt.append([b_, a_, ci])
+        vv = np.vstack([vv, np.array(extra)]) if extra else vv
+        m = o3d.geometry.TriangleMesh(o3d.utility.Vector3dVector(vv), o3d.utility.Vector3iVector(np.array(tt)))
+        m.remove_non_manifold_edges()
+        m.remove_unreferenced_vertices()
+    tri_cl, n_tri, _ = m.cluster_connected_triangles()
+    tri_cl, n_tri = np.asarray(tri_cl), np.asarray(n_tri)
+    m.remove_triangles_by_mask(tri_cl != n_tri.argmax())
+    m.remove_unreferenced_vertices()
+    m.compute_vertex_normals()
+    if verbose:
+        print(f"   poisson closing: {len(m.vertices)} vertices, closed and manifold: {is_closed(m)}")
+    return m
