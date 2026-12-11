@@ -48,3 +48,7 @@ button.primary:hover:not(:disabled) { background:#1d4fd8; }
 #joblog { max-height:180px; overflow:auto; background:#f8f9fb; border:1px solid var(--line); border-radius:6px; padding:8px; margin:0; white-space:pre-wrap; }
 #joblog .warn { color:var(--bad); }
 @media (max-width: 900px) { .layout { grid-template-columns:1fr; } .grid { grid-template-columns:1fr; } #view3d { height:340px; } }
+
+#mergelist { max-height: 13em; overflow-y: auto; margin-bottom: 8px; }
+#mergelist label { display: block; }
+#mergeform select { width: 100%; }

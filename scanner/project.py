@@ -45,6 +45,14 @@ class Project:
                 a = json.load(open(ax))
                 st["axis_fit_mm"] = a.get("residual_mm_after")
                 st["fx"] = a.get("intrinsics", {}).get("fx")
+        mj = os.path.join(self.recon, "merge.json")
+        if os.path.exists(mj):
+            try:
+                rep = json.load(open(mj))
+                st["merged_from"] = [i["name"] for i in rep["inputs"]]
+                st["merge"] = rep
+            except (ValueError, KeyError):
+                pass
         st["measured"] = os.path.exists(os.path.join(self.recon, "measure.txt"))
         return st
 

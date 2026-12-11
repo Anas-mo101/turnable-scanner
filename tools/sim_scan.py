@@ -30,12 +30,19 @@ def cyl(cx, cy, r, z0, z1, res=180):
     return m
 
 
-def test_part():
+def test_part(pocket=False):
     """Reverse-engineering style part, millimetres, Z up, sitting on z=0.
-    Features to measure: slot width 12, boss diameter 24, fin thickness 2, overall 70 x 44 x 45."""
+    Features to measure: slot width 12, boss diameter 24, fin thickness 2, overall 70 x 44 x 45.
+    pocket=True: block B also has a 14 x 14 mm pocket, 8 mm deep, open at the bottom (only visible when the
+    part is flipped over)."""
+    if pocket:
+        block_b = [box(6, 35, -22, 22, 8, 25), box(6, 35, -22, -7, 0, 8), box(6, 35, 7, 22, 0, 8),
+                   box(6, 14, -7, 7, 0, 8), box(28, 35, -7, 7, 0, 8)]
+    else:
+        block_b = [box(6, 35, -22, 22, 0, 25)]       # block B  (slot between A and B is 12 mm wide)
     parts = [
         box(-35, -6, -22, 22, 0, 25),        # block A
-        box(6, 35, -22, 22, 0, 25),          # block B  (slot between A and B is 12 mm wide)
+        *block_b,
         box(-6, 6, 14, 22, 0, 25),           # back wall joining A and B (the slot is a notch open to the front)
         cyl(20, 0, 12, 25, 40),              # boss, diameter 24
         box(-35, -33, -22, 22, 25, 45),      # thin fin, 2 mm
@@ -87,6 +94,10 @@ def main():
     ap.add_argument("--axis-offset", type=float, nargs=2, default=(0.0, 0.0), help="true axis offset from the part origin, mm (x y)")
     ap.add_argument("--angle-jitter", type=float, default=0.0, help="random turntable angle error per pose, degrees (1 sigma)")
     ap.add_argument("--seed", type=int, default=1)
+    ap.add_argument("--pocket", action="store_true", help="part with a pocket in its underside")
+    ap.add_argument("--flip", action="store_true", help="part lying upside down (rotated 180 deg about X)")
+    ap.add_argument("--side", action="store_true", help="part lying on its side (rotated 90 deg about X)")
+    ap.add_argument("--yaw", type=float, default=0.0, help="part rotated by this many degrees about the axis at angle 0")
     args = ap.parse_args()
     rng = np.random.default_rng(args.seed)
     os.makedirs(args.out, exist_ok=True)
@@ -96,7 +107,23 @@ def main():
     C = np.array([0.0, 0.0, args.dist])
     Rwc = np.stack([ex, ey, ez], axis=1)                  # world -> camera rotation (columns)
 
-    part = test_part()
+    part = test_part(args.pocket)
+    solid = np.array([-20.0, 0.0, 12.0])                  # a point inside block A, followed through the moves below (setup click)
+    if args.flip:
+        part.rotate(np.diag([1.0, -1.0, -1.0]), center=(0, 0, 0))
+        solid = np.diag([1.0, -1.0, -1.0]) @ solid
+    if args.side:
+        Rs = np.array([[1.0, 0, 0], [0, 0, -1.0], [0, 1.0, 0]])
+        part.rotate(Rs, center=(0, 0, 0))
+        solid = Rs @ solid
+    if args.yaw:
+        a0 = np.radians(args.yaw)
+        Ry0 = np.array([[np.cos(a0), -np.sin(a0), 0], [np.sin(a0), np.cos(a0), 0], [0, 0, 1]])
+        part.rotate(Ry0, center=(0, 0, 0))
+        solid = Ry0 @ solid
+    drop = -np.asarray(part.vertices)[:, 2].min()
+    part.translate((0, 0, drop))                          # resting on the platter
+    solid[2] += drop
     plat = platter()
     angles = np.arange(args.poses) * 360.0 / args.poses
     true_angles = angles + rng.normal(0, args.angle_jitter, args.poses)
@@ -132,15 +159,17 @@ def main():
             cand = [proj((0, 75, 0)), proj((0, -75, 0))]
             plat_px = max(cand, key=lambda p: p[1] if False else 0)
             # choose the candidate that has valid depth with a wide planar neighbourhood
-            for c in cand:
-                if (zm[c[1] - 8:c[1] + 9, c[0] - 8:c[0] + 9] > 0).mean() > 0.95:
+            for c, pw in zip(cand, [(0, 75, 0), (0, -75, 0)]):
+                zexp = (C + Rwc @ np.asarray(pw) / 1000.0)[2]          # where the bare platter should be
+                win = zm[c[1] - 8:c[1] + 9, c[0] - 8:c[0] + 9]
+                if (win > 0).mean() > 0.95 and abs(np.median(win) - zexp) < 0.004:   # not hidden behind the part
                     plat_px = c
                     break
-            json.dump({"platter_px": plat_px, "object_px": proj((0, 0, 15))}, open(os.path.join(args.out, "setup.json"), "w"))
+            json.dump({"platter_px": plat_px, "object_px": proj(solid + np.array([0.0, 0.0, 0.0]) if (args.flip or args.yaw or args.side) else (0, 0, 15))}, open(os.path.join(args.out, "setup.json"), "w"))
     fa = args.assume_fx or args.fx
     meta = {"angles_deg": angles.tolist(),
             "intrinsics_assumed": {"fx": fa, "fy": fa, "cx": 319.5, "cy": 239.5, "width": W, "height": H},
-            "sim": {"dist": args.dist, "elev": args.elev, "axis_offset_mm": [ox, oy], "true_fx": args.fx,
+            "sim": {"pocket": args.pocket, "flip": args.flip, "side": args.side, "yaw": args.yaw, "dist": args.dist, "elev": args.elev, "axis_offset_mm": [ox, oy], "true_fx": args.fx,
                     "cam_basis": [ex.tolist(), ey.tolist(), ez.tolist()], "C": C.tolist()}}
     json.dump(meta, open(os.path.join(args.out, "meta.json"), "w"))
     # the TRUE axis, in reconstruct.py's axis.json format, for "perfect calibration" experiments

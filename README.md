@@ -59,6 +59,37 @@ Settings are in `scanner.toml` (port, poses, sheet print scale, build options); 
 
 The scripts in `host/` still work on their own (below); `scanner/` is the core both the command and the planned GUI use: `config.py` (settings), `project.py` (scan folders and their state), `steps.py` (each step as a child process with progress callbacks).
 
+## Merging scans (other camera heights, flipped object)
+
+One camera position cannot see tops, undersides, or the inside of recesses. Scan the object several times and merge:
+
+```bash
+scan capture low            # camera at the first height
+scan capture high           # move the camera up (marker sheet still on the platter), scan again
+scan capture flipped        # turn the object over (or onto its side), scan again
+scan build low; scan build high; scan build flipped      # or `scan all NAME` for each
+scan merge bracket low high flipped                      # first scan listed = reference
+scan measure bracket
+```
+
+In the web interface: tick the built scans in **Merge scans**, name the result, press the button. `--orient same` (GUI: "did not move") restricts the search to scans where only the camera height changed; the default also tries the object flipped or on its side. A merge is a scan folder of its own (`scans/bracket/recon/`: `mesh_open.stl` for measuring, `mesh.stl` closed, `merge.json` with the transforms and quality figures).
+
+How it works (`host/merge.py`): every further scan is aligned to the ones already merged (6 "face up" starting orientations x 36 turns, coarse then fine point-to-plane ICP); with three or more scans every scan is then re-aligned against all the others, twice; the aligned surfaces are resampled to oriented points, merged on a 0.3 mm grid and turned into one surface by Poisson reconstruction. If the object stood the same way in all scans its base is closed like a single scan's; otherwise only what the scans actually saw is kept, and the rest stays open (`mesh.stl` fills it with a guess).
+
+What to expect, from simulated scans of a part with an underside pocket (`tools/evalmerge.py`, known geometry; coverage counts the surface above the 3 mm base cut):
+
+| scans merged | mean error | worst 1% | surface covered | underside seen |
+|---|---|---|---|---|
+| one height (25 deg) | 0.19 mm | 0.53 mm | 91.4% | 0% |
+| two heights (25, 45 deg) | 0.17 mm | 0.43 mm | 93.2% | 0% |
+| + flipped over | 0.26 mm | 0.61 mm | 94.6% | 9% |
+| + lying on its side | 0.19 mm | 0.51 mm | 95.0% | 20% |
+| + flipped over, camera higher (60 deg) | 0.20 mm | 0.45 mm | 95.5% | 46% |
+
+- **Several heights alone add little** on a part like this; the gain comes from showing the object in other orientations.
+- **A flipped scan alone can be off by about 1 mm.** Two scans of a prismatic part that is flipped share only vertical walls, which cannot fix the position along the vertical. The merge measures this and prints a WARNING naming the weak direction; a scan with the object lying on its side removes it (table rows 3 and 4).
+- Real-world accuracy of merges is not yet verified against a ruler; the table is simulation.
+
 ## Layout
 
 ```

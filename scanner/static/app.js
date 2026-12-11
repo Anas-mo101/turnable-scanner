@@ -34,13 +34,37 @@ function renderList(scans) {
   const ul = $('#scanlist');
   const html = scans.slice().reverse().map((s) =>
     `<li data-name="${s.name}" class="${s.name === current ? 'sel' : ''}">` +
-    `<span class="flags">${flags(s)}</span><span>${s.name}</span><span class="when">${s.captured_at || ''}</span></li>`).join('');
+    `<span class="flags">${flags(s)}</span><span>${s.name}</span><span class="when">${s.merged_from ? 'merged ' + s.merged_from.length : (s.captured_at || '')}</span></li>`).join('');
   if (ul.dataset.html !== html) {
     ul.innerHTML = html || '<li class="hint">No scans yet</li>';
     ul.dataset.html = html;
     ul.querySelectorAll('li[data-name]').forEach((li) => li.addEventListener('click', () => selectScan(li.dataset.name)));
   }
 }
+
+let mergeKey = '';
+function renderMerge(scans) {
+  const built = scans.filter((s) => s.built);
+  const key = built.map((s) => s.name).join('|');
+  if (key === mergeKey) return;
+  const ticked = new Set($$('#mergelist input:checked').map((i) => i.value));
+  mergeKey = key;
+  $('#mergelist').innerHTML = built.length ? built.slice().reverse().map((s) =>
+    `<label class="check"><input type="checkbox" value="${s.name}" ${ticked.has(s.name) ? 'checked' : ''}> ${s.name}` +
+    `${s.merged_from ? ' <span class="hint">(merged)</span>' : ''}</label>`).join('') : 'No built scans yet';
+  $$('#mergelist input').forEach((i) => i.addEventListener('change', mergeButton));
+  mergeButton();
+}
+function mergeButton() { $('#mergebtn').disabled = $$('#mergelist input:checked').length < 2; }
+$('#mergeform').addEventListener('submit', async (ev) => {
+  ev.preventDefault();
+  const fd = new FormData(ev.target);
+  const sources = $$('#mergelist input:checked').map((i) => i.value);
+  try {
+    await api('/api/merge', { name: fd.get('name').trim(), sources, orient: fd.get('orient') });
+    current = fd.get('name').trim();
+  } catch (e) { alert(e.message); }
+});
 
 function renderJob(job) {
   const pill = $('#jobpill'), box = $('#jobbox');
@@ -75,6 +99,7 @@ async function poll() {
   try {
     const st = await api('/api/state');
     renderList(st.scans);
+    renderMerge(st.scans);
     renderJob(st.job);
   } catch (e) { $('#jobpill').textContent = 'server not reachable'; $('#jobpill').className = 'pill failed'; }
   setTimeout(poll, 1000);
@@ -93,7 +118,15 @@ async function selectScan(name, keepView) {
   const bits = [];
   if (s.captured) bits.push(`${s.frames} poses, ${s.captured_at}`);
   if (s.setup) bits.push(`setup from ${s.setup_source}`);
-  if (s.built) bits.push(`built ${s.built_at}, fx ${s.fx}` + (s.axis_fit_mm ? `, axis fit ${s.axis_fit_mm.toFixed(2)} mm` : ''));
+  if (s.merged_from) {
+    bits.push(`merged from ${s.merged_from.join(', ')}`);
+    const inp = s.merge.inputs.slice(1);
+    bits.push(inp.map((i) => `${i.name}: ${(i.overlap * 100).toFixed(0)}% overlap, ${i.residual_median_mm.toFixed(2)} mm`).join('; '));
+    if (inp.some((i) => i.weak_share < 0.03)) bits.push('⚠ one scan is weakly fixed along one direction: add a scan with the object in another orientation');
+    if (inp.some((i) => i.ambiguous)) bits.push('⚠ ambiguous alignment: check the result');
+  }
+  if (s.built && !s.merged_from) bits.push(`built ${s.built_at}, fx ${s.fx}` + (s.axis_fit_mm ? `, axis fit ${s.axis_fit_mm.toFixed(2)} mm` : ''));
+  else if (s.built) bits.push(`built ${s.built_at}`);
   $('#scanstatus').textContent = bits.join(' · ') || 'empty';
   const f = `/files/${encodeURIComponent(name)}`;
   const thumb = s.files['preview.png'] ? `${f}/recon/preview.png` : s.thumb ? `${f}/color_000.png` : '';
@@ -106,7 +139,9 @@ async function selectScan(name, keepView) {
   }
   $('#measure').textContent = s.measure ? s.measure.replace(/^.*mesh_open\.stl:.*\n/, '') : (s.built ? 'Not measured yet: press Measure.' : '—');
   $$('#actions button').forEach((b) => {
-    if (b.dataset.act !== 'calibrate' && b.dataset.act !== 'check') b.disabled = !s.captured || (b.dataset.act === 'measure' && !s.built) || (b.dataset.reuse && !s.built);
+    b.style.display = s.merged_from && b.dataset.act !== 'measure' ? 'none' : '';   // a merge has nothing to build or calibrate
+    if (b.dataset.act !== 'calibrate' && b.dataset.act !== 'check')
+      b.disabled = b.dataset.act === 'measure' ? !s.built : (!s.captured || (b.dataset.reuse && !s.built));
   });
   viewer.load(s.built ? `${f}/recon/${$('input[name=which]:checked').value}` : null);
 }

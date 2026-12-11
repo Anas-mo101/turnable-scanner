@@ -4,6 +4,7 @@
     scan status NAME                  details of one scan
     scan capture NAME                 turn the platter and record (settings from scanner.toml)
     scan build NAME                   reconstruct: closed mesh.stl + mesh_open.stl for measuring
+    scan merge OUT A B [C ...]        merge scans of one object (other camera heights, flipped over, ...)
     scan measure NAME                 planes, cylinders and distances -> recon/measure.txt
     scan all NAME                     capture + build + measure
     scan calibrate NAME               solve the Kinect scale from the marker sheet in a scan (once per setup)
@@ -83,6 +84,12 @@ def show_status(p):
         return
     steps_done = [k for k in ("captured", "setup", "built", "measured") if st.get(k)]
     print(f"{st['name']}: {', '.join(steps_done) or 'empty'}")
+    if st.get("merged_from"):
+        print(f"  merged    from {', '.join(st['merged_from'])}")
+        for i in st["merge"]["inputs"][1:]:
+            print(f"            {i['name']}: {i['start']} start, overlap {i['overlap'] * 100:.0f}%, "
+                  f"median distance {i['residual_median_mm']:.2f} mm" + ("  (AMBIGUOUS)" if i["ambiguous"] else "")
+                  + ("  (position along one direction weakly fixed)" if i.get("weak_share", 1) < 0.03 else ""))
     if st["captured"]:
         print(f"  captured  {st['captured_at']}, {st['frames']} poses")
     if st["setup"]:
@@ -124,6 +131,11 @@ def main(argv=None):
     s = sub.add_parser("build", help="reconstruct a scan")
     s.add_argument("name")
     build_opts(s)
+    s = sub.add_parser("merge", help="merge scans of one object from other camera heights / orientations")
+    s.add_argument("name", help="name of the merged scan (new)")
+    s.add_argument("sources", nargs="+", metavar="SCAN", help="two or more built scans; the first is the reference")
+    s.add_argument("--orient", choices=["same", "any"], default="any",
+                   help="same: the object did not move, only the camera height changed; any: also flipped / on its side (default)")
     s = sub.add_parser("measure", help="fit planes and cylinders")
     s.add_argument("name")
     s = sub.add_parser("all", help="capture + build + measure")
@@ -161,7 +173,8 @@ def main(argv=None):
                 st = p.status()
                 flags = "".join(c if st.get(k) else "." for c, k in (("C", "captured"), ("S", "setup"),
                                                                     ("B", "built"), ("M", "measured")))
-                print(f"  {flags}  {p.name:<20} {st.get('captured_at', '')}")
+                what = ("merged " + "+".join(st["merged_from"])) if st.get("merged_from") else st.get("captured_at", "")
+                print(f"  {flags}  {p.name:<20} {what}")
             print("  (C captured, S setup, B built, M measured)")
         elif a.cmd == "status":
             show_status(proj())
@@ -187,6 +200,13 @@ def main(argv=None):
         elif a.cmd == "build":
             p = proj()
             do_build(p, cfg, a, rep)
+            show_status(p)
+        elif a.cmd == "merge":
+            p = proj()
+            print(f"merging {', '.join(a.sources)} -> {p.name}")
+            t = time.time()
+            steps.merge(p, cfg, a.sources, orient=a.orient, **rep.cb())
+            print(f"merged in {time.time() - t:.0f} s")
             show_status(p)
         elif a.cmd == "measure":
             do_measure(proj(), cfg, rep)

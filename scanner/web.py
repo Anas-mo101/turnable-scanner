@@ -1,6 +1,6 @@
 """Web interface for the turntable scanner:  ./scan gui   (then http://localhost:8080)
 
-One job runs at a time (capture, build, measure, calibrate, check), in a thread that calls scanner.steps; the
+One job runs at a time (capture, build, merge, measure, calibrate, check), in a thread that calls scanner.steps; the
 page polls /api/state.  The live view is a child process (host/stream.py) relayed as MJPEG; it and the turntable
 connection are released before a capture, because only one program can hold the Kinect or the serial port.
 """
@@ -258,6 +258,19 @@ def create_app():
         if action in ("calibrate", "check"):
             return start_job(action, name, lambda **cb: steps.calibrate(p, cfg, save=(action == "calibrate"), **cb))
         abort(404)
+
+    @app.post("/api/merge")
+    def merge():
+        o = request.get_json(silent=True) or {}
+        out = project(str(o.get("name", "")))
+        sources = [str(n) for n in o.get("sources", [])]
+        orient = o.get("orient", "any")
+        if len(sources) < 2 or len(set(sources)) != len(sources) or orient not in ("same", "any"):
+            return jsonify(error="pick two or more different scans"), 400
+        for n in sources:
+            if not project(n).exists():
+                abort(404)
+        return start_job("merge", out.name, lambda **cb: steps.merge(out, cfg, sources, orient=orient, **cb))
 
     @app.post("/api/job/stop")
     def stop():

@@ -322,6 +322,11 @@ def poisson_close(mesh, depth=9, spacing=0.35, trim=0.0, verbose=True):
         nrm.append(np.tile([0.0, 0.0, -1.0], (len(g), 1)))
     pcd = o3d.geometry.PointCloud(o3d.utility.Vector3dVector(np.vstack(pts)))
     pcd.normals = o3d.utility.Vector3dVector(np.vstack(nrm))
+    return poisson_from_points(pcd, depth, trim, verbose)
+
+
+def poisson_from_points(pcd, depth=9, trim=0.0, verbose=True):
+    """Poisson surface from an oriented point cloud, cleaned: manifold, tiny holes patched, largest piece only."""
     m, dens = o3d.geometry.TriangleMesh.create_from_point_cloud_poisson(pcd, depth=depth, scale=1.05, linear_fit=True)
     dens = np.asarray(dens)
     if trim > 0:

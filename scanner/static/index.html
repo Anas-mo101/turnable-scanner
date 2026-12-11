@@ -27,6 +27,19 @@
       </form>
     </section>
     <section>
+      <h2>Merge scans</h2>
+      <form id="mergeform">
+        <div id="mergelist" class="hint">No built scans yet</div>
+        <label>Name <input name="name" required pattern="[A-Za-z0-9][A-Za-z0-9_.\-]*" placeholder="bracket-merged"></label>
+        <label>Object <select name="orient">
+          <option value="any">may have been flipped or turned over</option>
+          <option value="same">did not move (only the camera height changed)</option>
+        </select></label>
+        <button type="submit" class="primary" id="mergebtn" disabled>Merge ticked scans</button>
+        <div class="hint">The first ticked scan is the reference. Merging 3+ scans re-aligns all of them against each other.</div>
+      </form>
+    </section>
+    <section>
       <h2>Scans <span class="hint">C captured · B built · M measured</span></h2>
       <ul id="scanlist"></ul>
     </section>

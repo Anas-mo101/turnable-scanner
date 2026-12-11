@@ -150,6 +150,34 @@ def build(project, cfg, axis_from=None, reuse_axis=False, no_close=False, click=
     run(cmd, os.path.join(project.logs, "build.log"), parse=_parse_build, **cb)
 
 
+# ---------------------------------------------------------------- merge several scans of one object
+MERGE_STAGES = [("registering", 0.05), ("start:", 0.3), ("aligned:", 0.5), ("merging...", 0.6), ("fusing", 0.7),
+                ("closing the base", 0.85), ("merged mesh", 0.97)]
+
+
+def _parse_merge(line):
+    for key, frac in reversed(MERGE_STAGES):
+        if key in line:
+            return frac
+    return None
+
+
+def merge(project, cfg, sources, orient="any", **cb):
+    """Merge finished scans (names) into the new scan `project`: different camera heights and/or object orientations."""
+    if len(sources) < 2:
+        raise StepFailed("need at least two scans to merge")
+    if project.name in sources:
+        raise StepFailed("the merged scan needs a name of its own")
+    if project.exists() and not os.path.exists(project.file("recon", "merge.json")):
+        raise StepFailed(f"{project.name} is a real scan, not a merge: pick another name")
+    from .project import Project
+    for n in sources:
+        if not Project(cfg, n).status()["built"]:
+            raise StepFailed(f"{n} is not built yet")
+    cmd = _py("merge.py", project.name, *sources, "--scans-dir", cfg["paths"]["scans_abs"], "--orient", orient)
+    run(cmd, os.path.join(project.logs, "merge.log"), parse=_parse_merge, **cb)
+
+
 # ---------------------------------------------------------------- measure
 def measure(project, cfg, **cb):
     mesh = os.path.join(project.recon, "mesh_open.stl")
