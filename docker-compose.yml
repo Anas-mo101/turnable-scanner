@@ -1,0 +1,26 @@
+# docker compose up -d --build      then open http://localhost:8080
+# docker compose run --rm scanner list          (any scan command: capture, build, measure, ...)
+#
+# Hardware: the Kinect is reached through /dev/bus/usb (USB devices, major 189, are allowed even after the
+# Kinect re-enumerates); the turntable through TURNTABLE_DEVICE, which must exist when the container starts.
+# Settings: copy .env.example to .env to change the port, network exposure, device or user.
+services:
+  scanner:
+    build: .
+    image: turntable-scanner
+    user: "${UID:-1000}:${GID:-1000}"     # files in ./scans belong to you, not root
+    group_add:
+      - "${DIALOUT_GID:-20}"               # serial port access (group dialout on the host)
+    ports:
+      - "${SCANNER_BIND:-127.0.0.1}:${SCANNER_PORT:-8080}:8080"
+    volumes:
+      - ./scans:/app/scans
+      - ./scanner.toml:/app/scanner.toml
+      - ./host/kinect_calib.json:/app/host/kinect_calib.json
+      - /dev/bus/usb:/dev/bus/usb
+      - /etc/localtime:/etc/localtime:ro      # local time in logs and scan dates
+    devices:
+      - "${TURNTABLE_DEVICE:-/dev/ttyUSB0}:/dev/ttyUSB0"
+    device_cgroup_rules:
+      - "c 189:* rmw"                      # USB devices (the Kinect's camera, motor and audio)
+    restart: unless-stopped

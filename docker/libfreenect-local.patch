@@ -1,0 +1,28 @@
+diff --git a/src/usb_libusb10.c b/src/usb_libusb10.c
+index 5ae4429..274f494 100644
+--- a/src/usb_libusb10.c
++++ b/src/usb_libusb10.c
+@@ -343,6 +343,10 @@ FN_INTERNAL int fnusb_keep_alive_led(freenect_context* ctx, libusb_device* audio
+ {
+ 	if (audio == NULL) return -1;
+ 
++	// LOCAL PATCH: skip the audio-device reset + LED keep-alive. On this machine the reset makes the
++	// camera re-enumerate and then fail to open (LIBUSB_ERROR_IO). We use neither LED nor tilt.
++	if (1) return 0;
++
+ 	int res = 0;
+ 	libusb_device_handle * audioHandle = NULL;
+ 
+diff --git a/wrappers/c_sync/libfreenect_sync.c b/wrappers/c_sync/libfreenect_sync.c
+index 84acdc2..a496108 100644
+--- a/wrappers/c_sync/libfreenect_sync.c
++++ b/wrappers/c_sync/libfreenect_sync.c
+@@ -222,7 +222,7 @@ static int init_thread(void)
+ 	// We claim both the motor and the camera, because we can't know in advance
+ 	// which devices the caller will want, and the c_sync interface doesn't
+ 	// support audio, so there's no reason to claim the device needlessly.
+-	freenect_select_subdevices(ctx, (freenect_device_flags)(FREENECT_DEVICE_MOTOR | FREENECT_DEVICE_CAMERA));
++	freenect_select_subdevices(ctx, (freenect_device_flags)(FREENECT_DEVICE_CAMERA));
+ 	ret = pthread_create(&thread, NULL, init, NULL);
+ 	if (ret != 0) return ret;
+ 	return 0;

@@ -307,16 +307,26 @@ def create_app():
     return app
 
 
-def serve(port=8080, lan=False, browser=True):
+def serve(port=8080, lan=False, browser=True, host=None, dev=False):
+    """dev: restart the server when a file in scanner/ changes (a running job is lost on restart; the host/
+    scripts need no reload, each job starts them fresh, and the page files are read on every request)."""
+    import atexit
     app = create_app()
-    host = "0.0.0.0" if lan else "127.0.0.1"
+    host = host or ("0.0.0.0" if lan else "127.0.0.1")
     url = f"http://localhost:{port}"
-    print(f"turntable scanner interface: {url}" + ("  (also on your network, no password)" if lan else ""))
-    if browser:
-        import webbrowser
-        threading.Timer(1.0, lambda: webbrowser.open(url)).start()
-    try:
-        app.run(host=host, port=port, threaded=True, use_reloader=False)
-    finally:
+    reloaded = os.environ.get("WERKZEUG_RUN_MAIN") == "true"     # set in the reloader's child process
+    if not reloaded:
+        print(f"turntable scanner interface: {url}" + ("  (also on your network, no password)" if lan else "")
+              + ("  [dev: reloads on code changes]" if dev else ""))
+        if browser:
+            import webbrowser
+            threading.Timer(1.0, lambda: webbrowser.open(url)).start()
+
+    def cleanup():                         # also runs when the reloader restarts us: free the Kinect and the port
         app.config["live"].stop()
         app.config["table"].release()
+    atexit.register(cleanup)
+    signal.signal(signal.SIGTERM, lambda *a: sys.exit(0))        # docker stop: run the cleanup too
+    app.config["SEND_FILE_MAX_AGE_DEFAULT"] = 0 if dev else None
+    app.run(host=host, port=port, threaded=True, use_reloader=dev, use_debugger=False,
+            extra_files=None, reloader_type="stat")

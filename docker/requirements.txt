@@ -1,0 +1,17 @@
+# Runtime Python packages for the container (versions match the native .venv that was tested).
+numpy==1.26.4
+scipy==1.11.4
+# 4.6 on purpose: the marker code uses the aruco API that OpenCV 4.7 removed. Headless: no GUI libraries.
+opencv-contrib-python-headless==4.6.0.66
+flask==3.1.3
+pyserial==3.5
+# Open3D is installed with --no-deps (its full dependency list adds ~100 MB of Jupyter and web tooling), but
+# `import open3d` itself imports this chain through open3d.visualization (we never use it):
+plotly==5.24.1
+dash==4.5.2
+janus==2.1.1
+pydantic==2.14.4
+pydantic_core==2.50.5
+typing_extensions==4.16.0
+typing-inspection==0.4.5
+annotated-types==0.8.0

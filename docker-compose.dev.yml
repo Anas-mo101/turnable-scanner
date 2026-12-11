@@ -1,0 +1,13 @@
+# Development overlay: the code is mounted from this folder and the server reloads when it changes.
+#   docker compose -f docker-compose.yml -f docker-compose.dev.yml up --build
+# Python in scanner/ -> server restarts (a running job is lost); host/ and tools/ scripts -> used by the next
+# job as they are; scanner/static/ (page, JS, CSS) -> refresh the browser.
+services:
+  scanner:
+    command: ["gui", "--host", "0.0.0.0", "--no-browser", "--dev"]
+    restart: "no"
+    volumes:
+      - ./scan:/app/scan:ro
+      - ./scanner:/app/scanner:ro
+      - ./host:/app/host
+      - ./tools:/app/tools:ro

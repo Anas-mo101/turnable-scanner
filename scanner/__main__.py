@@ -139,8 +139,10 @@ def main(argv=None):
     sub.add_parser("config", help="show the settings in use")
     s = sub.add_parser("gui", help="web interface")
     s.add_argument("--port", type=int, default=8080)
+    s.add_argument("--host", help="address to listen on (default 127.0.0.1; --lan = 0.0.0.0)")
     s.add_argument("--lan", action="store_true", help="listen on the network too (no password: trusted networks only)")
     s.add_argument("--no-browser", action="store_true", help="do not open a browser window")
+    s.add_argument("--dev", action="store_true", help="restart the server when its code changes (development)")
 
     a = ap.parse_args(argv)
     if not a.cmd:
@@ -193,7 +195,7 @@ def main(argv=None):
             steps.calibrate(p, cfg, save=(a.cmd == "calibrate"), **rep.cb())
         elif a.cmd == "gui":
             from .web import serve
-            serve(port=a.port, lan=a.lan, browser=not a.no_browser)
+            serve(port=a.port, lan=a.lan, browser=not a.no_browser, host=a.host, dev=a.dev)
         elif a.cmd == "preview":
             return subprocess.call([sys.executable, os.path.join(steps.HOST, "preview.py")], cwd=steps.HOST)
         elif a.cmd == "turntable":

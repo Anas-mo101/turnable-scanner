@@ -32,6 +32,29 @@ Everything goes through one command (it sets up the libfreenect paths and the vi
 - **Scan page**: build, fast rebuild (keeps the axis), measure, turntable check, scale calibration; 3D view of the scanned or the closed mesh (10 mm grid on the platter); measurements; STL downloads.
 - One job runs at a time, with progress, the log and a Stop button. The live view and the turntable connection are released automatically when a capture starts (only one program can use the Kinect).
 
+### Docker
+
+The whole tool also runs in a container (libfreenect with its local patches, Open3D and the web interface are built into the image; nothing to install on the host but Docker):
+
+```bash
+cp .env.example .env                  # optional: port, LAN access, turntable device, user
+docker compose up -d --build          # web interface on http://localhost:8080
+docker compose logs -f                # server log
+docker compose run --rm scanner list  # any scan command: capture NAME, build NAME, measure NAME, ...
+docker compose down
+```
+
+- Scans, `scanner.toml` and the Kinect calibration (`host/kinect_calib.json`) are mounted from this folder, so they are shared with the native `./scan`. Files are written as your user (UID/GID in `.env`, default 1000).
+- Hardware: `/dev/bus/usb` is mounted and USB devices are allowed (the Kinect re-enumerates while starting, so a fixed device path would not do); the turntable is `TURNTABLE_DEVICE` (default `/dev/ttyUSB0`), which **must exist when the container starts**: plug the Nano in first, and `docker compose up -d` again after replugging it if its name changed.
+- **Development with hot reload:**
+  ```bash
+  docker compose -f docker-compose.yml -f docker-compose.dev.yml up --build
+  ```
+  The code is mounted from this folder and `scan gui --dev` runs the server with a reloader: a change to Python in `scanner/` restarts the server in a few seconds (a running job is lost; the live view and the serial port are released on restart); scripts in `host/` and `tools/` are used as they are by the next job (every step starts them fresh); page files in `scanner/static/` are served fresh, so a browser refresh is enough. Rebuild the image only when `docker/requirements.txt` or the Dockerfile changes.
+- **Image:** 820 MB (the first version was 2.35 GB). `python:3.12-slim`; Python packages are built in a first stage and only the finished virtualenv is copied over; Open3D is the CPU wheel installed without its Jupyter/web extras (only the few packages `import open3d` really needs are pinned in `docker/requirements.txt`) and without its TensorFlow/PyTorch libraries and GUI resources; OpenCV is the headless 4.6 wheel; the Mesa driver stack that `libgl1` would pull in is skipped. apt and pip downloads are cached by BuildKit, and the app code is the last layer: a code-only rebuild takes about 10 s, a dependency change a few minutes.
+- Only one program can use the Kinect: stop the native `./scan gui` / `preview` before starting the container, and the other way round.
+- By default the port is bound to localhost only; `SCANNER_BIND=0.0.0.0` in `.env` opens it to the network (no password).
+
 Settings are in `scanner.toml` (port, poses, sheet print scale, build options); options such as `--poses 36` override them for one run. With the marker sheet on the platter no clicks are needed: the platter and axis are found from the markers (`setup.json`, source "markers"). Without the sheet, `./scan build NAME --click` opens the click window. `--axis-from OTHER` reuses the axis of an earlier scan made from the same camera position. Each step logs to `scans/NAME/logs/`.
 
 The scripts in `host/` still work on their own (below); `scanner/` is the core both the command and the planned GUI use: `config.py` (settings), `project.py` (scan folders and their state), `steps.py` (each step as a child process with progress callbacks).
@@ -42,6 +65,7 @@ The scripts in `host/` still work on their own (below); `scanner/` is the core b
 firmware/turntable/turntable.ino   Arduino Nano firmware (serial control)
 scan                               The single command (see Quick start); `scan gui` for the web interface
 scanner.toml                       Settings for it
+Dockerfile, docker-compose.yml     Container build and run (see Docker); docker/ holds the libfreenect patch
 scanner/                           Core package: config, project state, steps with progress
 host/turntable.py                  Python driver and interactive shell for the firmware
 host/capture.py                    Turntable + Kinect capture script

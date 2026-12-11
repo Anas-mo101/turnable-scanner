@@ -1,0 +1,10 @@
+.git
+.venv
+scans
+cad
+fixture_images
+wiring
+firmware
+**/__pycache__
+host/snapshots
+.env

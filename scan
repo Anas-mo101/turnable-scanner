@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # The turntable scanner's single entry point:  ./scan help   (or put this folder on PATH)
 HERE="$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")" && pwd)"
-source "$HERE/env.sh"
+[ -z "$SCAN_PYTHON" ] && source "$HERE/env.sh"     # the Docker image sets its paths itself
 export PYTHONPATH="$HERE${PYTHONPATH:+:$PYTHONPATH}"
 [ "$1" = "help" ] && set -- --help
-exec "$HERE/.venv/bin/python" -m scanner "$@"
+exec "${SCAN_PYTHON:-$HERE/.venv/bin/python}" -m scanner "$@"
