@@ -20,6 +20,18 @@ Everything goes through one command (it sets up the libfreenect paths and the vi
 ./scan config                # settings in use
 ```
 
+### Web interface
+
+```bash
+./scan gui            # opens http://localhost:8080
+./scan gui --lan      # also reachable from your phone on the same network (no password: trusted networks only)
+```
+
+- **Live view**: colour with the detected markers outlined, depth beside it, the distance at the centre and a centre line to put the axis on; turntable jog buttons.
+- **New scan**: name, poses, averaging; optionally builds and measures right after.
+- **Scan page**: build, fast rebuild (keeps the axis), measure, turntable check, scale calibration; 3D view of the scanned or the closed mesh (10 mm grid on the platter); measurements; STL downloads.
+- One job runs at a time, with progress, the log and a Stop button. The live view and the turntable connection are released automatically when a capture starts (only one program can use the Kinect).
+
 Settings are in `scanner.toml` (port, poses, sheet print scale, build options); options such as `--poses 36` override them for one run. With the marker sheet on the platter no clicks are needed: the platter and axis are found from the markers (`setup.json`, source "markers"). Without the sheet, `./scan build NAME --click` opens the click window. `--axis-from OTHER` reuses the axis of an earlier scan made from the same camera position. Each step logs to `scans/NAME/logs/`.
 
 The scripts in `host/` still work on their own (below); `scanner/` is the core both the command and the planned GUI use: `config.py` (settings), `project.py` (scan folders and their state), `steps.py` (each step as a child process with progress callbacks).
@@ -28,7 +40,7 @@ The scripts in `host/` still work on their own (below); `scanner/` is the core b
 
 ```
 firmware/turntable/turntable.ino   Arduino Nano firmware (serial control)
-scan                               The single command (see Quick start)
+scan                               The single command (see Quick start); `scan gui` for the web interface
 scanner.toml                       Settings for it
 scanner/                           Core package: config, project state, steps with progress
 host/turntable.py                  Python driver and interactive shell for the firmware

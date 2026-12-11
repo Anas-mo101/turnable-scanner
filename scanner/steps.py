@@ -30,7 +30,7 @@ class StepFailed(RuntimeError):
     pass
 
 
-def run(cmd, log_path, on_line=None, on_progress=None, parse=None, cwd=HOST):
+def run(cmd, log_path, on_line=None, on_progress=None, parse=None, cwd=HOST, on_start=None):
     """Run cmd, stream its lines; raise StepFailed on a non-zero exit (the last lines are in the message)."""
     cmd = [str(c) for c in cmd]
     os.makedirs(os.path.dirname(log_path), exist_ok=True)
@@ -40,6 +40,8 @@ def run(cmd, log_path, on_line=None, on_progress=None, parse=None, cwd=HOST):
         log.write(f"# {time.strftime('%Y-%m-%d %H:%M:%S')}  {' '.join(cmd)}\n")
         proc = subprocess.Popen(cmd, cwd=cwd, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                                 text=True, bufsize=1, start_new_session=True)
+        if on_start:
+            on_start(proc)                       # lets a GUI stop it: os.killpg(proc.pid, SIGINT)
         try:
             for line in proc.stdout:
                 line = line.rstrip("\n")
@@ -125,7 +127,7 @@ def build(project, cfg, axis_from=None, reuse_axis=False, no_close=False, click=
             os.remove(project.file("setup.json"))
     elif not os.path.exists(project.file("setup.json")):
         try:
-            setup(project, cfg, on_line=cb.get("on_line"))
+            setup(project, cfg, on_line=cb.get("on_line"), on_start=cb.get("on_start"))
         except StepFailed as e:
             raise StepFailed(f"{e}\n  no marker sheet found: run  scan build {project.name} --click  "
                              f"to pick the platter and the object by hand")
@@ -157,7 +159,7 @@ def measure(project, cfg, **cb):
     lines = []
     keep = lambda l: (lines.append(l), cb["on_line"](l) if cb.get("on_line") else None)
     run([sys.executable, "-u", os.path.join(HOST, "measure.py"), mesh], os.path.join(project.logs, "measure.log"),
-        on_line=keep, on_progress=cb.get("on_progress"))
+        on_line=keep, on_progress=cb.get("on_progress"), on_start=cb.get("on_start"))
     with open(out, "w") as f:
         f.write("\n".join(lines) + "\n")
 

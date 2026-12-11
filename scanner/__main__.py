@@ -11,6 +11,7 @@
     scan preview                      live Kinect view, to position the camera
     scan turntable                    interactive turntable shell (step 10, goto 0, ...)
     scan config                       show the settings in use
+    scan gui                          web interface in the browser (--lan: also reachable from your phone)
 
 Settings live in scanner.toml; command-line options override them for one run.
 """
@@ -136,6 +137,10 @@ def main(argv=None):
     sub.add_parser("preview", help="live Kinect view")
     sub.add_parser("turntable", help="interactive turntable shell")
     sub.add_parser("config", help="show the settings in use")
+    s = sub.add_parser("gui", help="web interface")
+    s.add_argument("--port", type=int, default=8080)
+    s.add_argument("--lan", action="store_true", help="listen on the network too (no password: trusted networks only)")
+    s.add_argument("--no-browser", action="store_true", help="do not open a browser window")
 
     a = ap.parse_args(argv)
     if not a.cmd:
@@ -186,6 +191,9 @@ def main(argv=None):
         elif a.cmd in ("calibrate", "check"):
             p = proj()
             steps.calibrate(p, cfg, save=(a.cmd == "calibrate"), **rep.cb())
+        elif a.cmd == "gui":
+            from .web import serve
+            serve(port=a.port, lan=a.lan, browser=not a.no_browser)
         elif a.cmd == "preview":
             return subprocess.call([sys.executable, os.path.join(steps.HOST, "preview.py")], cwd=steps.HOST)
         elif a.cmd == "turntable":

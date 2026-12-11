@@ -1,0 +1,100 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Turntable scanner</title>
+<link rel="stylesheet" href="/static/style.css">
+<script type="importmap">{"imports": {"three": "/static/vendor/three/three.module.min.js"}}</script>
+</head>
+<body>
+<header>
+  <h1>Turntable scanner</h1>
+  <div id="jobpill" class="pill idle">idle</div>
+</header>
+<div class="layout">
+  <aside>
+    <section>
+      <h2>New scan</h2>
+      <form id="newform">
+        <label>Name <input name="name" required pattern="[A-Za-z0-9][A-Za-z0-9_.\-]*" placeholder="bracket"></label>
+        <div class="row">
+          <label>Poses <input name="poses" type="number" min="8" max="360" placeholder="72"></label>
+          <label>Avg <input name="avg" type="number" min="1" max="30" placeholder="5"></label>
+        </div>
+        <label class="check"><input type="checkbox" name="all" checked> then build and measure</label>
+        <button type="submit" class="primary">Start scan</button>
+      </form>
+    </section>
+    <section>
+      <h2>Scans <span class="hint">C captured · B built · M measured</span></h2>
+      <ul id="scanlist"></ul>
+    </section>
+  </aside>
+  <main>
+    <nav class="tabs">
+      <button data-tab="live" class="active">Live view</button>
+      <button data-tab="scan" id="scantab" disabled>Scan</button>
+    </nav>
+
+    <section id="tab-live" class="tab active">
+      <div class="liveimg"><img id="liveimg" alt=""><div id="liveoff" class="placeholder">Live view is off</div></div>
+      <div class="controls">
+        <button id="livebtn">Start live view</button>
+        <span class="sep"></span>
+        <span>Turntable</span>
+        <button data-step="-10">−10°</button><button data-step="-1">−1°</button>
+        <button data-step="1">+1°</button><button data-step="10">+10°</button>
+        <button data-step="90">+90°</button><button id="goto0">to 0°</button>
+        <span id="pos" class="mono">pos —</span>
+      </div>
+      <p class="hint">Put the turntable axis on the white centre line. Aim for 0.55 m in the centre readout, the marker
+        count above 2, and the whole object in the colour view on every side.</p>
+    </section>
+
+    <section id="tab-scan" class="tab">
+      <div class="scanhead">
+        <h2 id="scanname"></h2>
+        <div id="scanstatus" class="hint"></div>
+      </div>
+      <div class="controls" id="actions">
+        <button data-act="build" class="primary">Build</button>
+        <button data-act="build" data-reuse="1">Fast rebuild (keep axis)</button>
+        <button data-act="measure">Measure</button>
+        <button data-act="check">Check turntable</button>
+        <button data-act="calibrate">Calibrate scale</button>
+        <span class="sep"></span>
+        <a id="dl-closed" class="button" download>mesh.stl</a>
+        <a id="dl-open" class="button" download>mesh_open.stl</a>
+      </div>
+      <div class="grid">
+        <div class="viewer">
+          <div class="viewbar">
+            <label><input type="radio" name="which" value="mesh_open.stl" checked> scanned surface</label>
+            <label><input type="radio" name="which" value="mesh.stl"> closed</label>
+            <span id="viewinfo" class="hint"></span>
+          </div>
+          <div id="view3d"><div class="placeholder" id="noview">Not built yet</div></div>
+        </div>
+        <div class="side">
+          <img id="thumb" alt="">
+          <h3>Measurements</h3>
+          <pre id="measure" class="mono small">—</pre>
+        </div>
+      </div>
+    </section>
+
+    <section id="jobbox" class="jobbox hidden">
+      <div class="jobhead">
+        <strong id="jobtitle"></strong>
+        <span id="jobtext" class="hint"></span>
+        <button id="stopjob">Stop</button>
+      </div>
+      <div class="progress"><div id="jobbar"></div></div>
+      <pre id="joblog" class="mono small"></pre>
+    </section>
+  </main>
+</div>
+<script type="module" src="/static/app.js"></script>
+</body>
+</html>
