@@ -84,6 +84,42 @@ def frame_markers(color, depth, K):
     return out, (n, c0)
 
 
+def project(K, X):
+    return np.array([K["fx"] * X[0] / X[2] + K["cx"], K["fy"] * X[1] / X[2] + K["cy"]])
+
+
+def auto_setup(scan, print_scale=1.0, disc=200.0, marker=35.0, count=6, fx=None):
+    """The two setup clicks of reconstruct.py, found from the marker sheet instead of by hand.
+
+    object click  = the ring centre (the turntable axis) seen in frame 0
+    platter click = bare paper at ring radius, halfway between the two markers nearest the camera
+    Returns {"platter_px": [u, v], "object_px": [u, v]} or raises SystemExit if the sheet is not seen.
+    """
+    r = analyse(scan, print_scale, disc, marker, count, quiet=True, fx=fx)
+    K, e1, e2, n, cxy = r["K"], r["e1"], r["e2"], r["n"], r["cxy"]
+    h0 = r["c"] @ n
+    to3 = lambda xy: xy[0] * e1 + xy[1] * e2 + h0 * n
+    obj = project(K, r["c"])
+    dep = cv2.imread(os.path.join(scan, "depth_000.png"), cv2.IMREAD_UNCHANGED)
+    # marker angles in frame 0 (or the first frame with markers), sorted around the ring
+    f0 = next(f for f, m in enumerate(r["per"]) if len(m) >= 2)
+    angs = sorted(math.atan2((C.mean(0) @ e2) - cxy[1], (C.mean(0) @ e1) - cxy[0]) for C in r["per"][f0].values())
+    cands = []
+    for a0, a1 in zip(angs, angs[1:] + [angs[0] + 2 * math.pi]):
+        if a1 - a0 > 1.5 * 2 * math.pi / count:                       # a hidden marker in between: gap too wide to trust
+            continue
+        am = 0.5 * (a0 + a1)
+        X = to3(cxy + r["ring"] * np.array([math.cos(am), math.sin(am)]))
+        uv = project(K, X)
+        u, v = int(round(uv[0])), int(round(uv[1]))
+        if 4 <= u < dep.shape[1] - 4 and 4 <= v < dep.shape[0] - 4 and np.count_nonzero(dep[v - 4:v + 5, u - 4:u + 5]) > 60:
+            cands.append((X[2], u, v))                                   # nearest to the camera first
+    if not cands:
+        raise SystemExit("auto setup: no bare paper with depth found between the markers; click by hand (--reselect)")
+    _, u, v = min(cands)
+    return {"platter_px": [u, v], "object_px": [int(round(obj[0])), int(round(obj[1]))], "source": "markers"}
+
+
 def rot2(a):
     return np.array([[math.cos(a), -math.sin(a)], [math.sin(a), math.cos(a)]])
 
@@ -177,7 +213,8 @@ def analyse(scan, print_scale=1.0, disc=200.0, marker=35.0, count=6, quiet=False
     say(f"scale: ring radius {1000 * ring_meas:.2f} mm (printed {1000 * geo['ring_r']:.2f}) -> factor {k_ring:.4f}; "
         f"marker side {1000 * size_meas:.2f} mm (printed {1000 * geo['marker']:.2f}) -> factor {k_size:.4f}")
     tilt = math.degrees(math.acos(abs(n @ np.array([0, 0, -1.0]))))
-    return {"n": n, "c": c3, "sign": sign, "angle_err_deg": np.degrees(err), "scale_ring": k_ring,
+    return {"per": per, "K": K, "e1": e1, "e2": e2, "cxy": cxy, "ring": float(ring_meas),
+            "n": n, "c": c3, "sign": sign, "angle_err_deg": np.degrees(err), "scale_ring": k_ring,
             "scale_marker": k_size, "radii": radii, "tilt_deg": tilt, "circle_rms_mm": 1000 * np.sqrt(np.mean(np.square(circ_res)))}
 
 
@@ -192,8 +229,15 @@ if __name__ == "__main__":
     ap.add_argument("--fy", type=float)
     ap.add_argument("--solve-fx", action="store_true", help="find the fx that makes the ring radius match the print")
     ap.add_argument("--save", action="store_true", help="with --solve-fx: store fx/fy in host/kinect_calib.json")
+    ap.add_argument("--auto-setup", action="store_true",
+                    help="write <scan>/setup.json (the two reconstruct.py clicks) from the markers, then stop")
     ap.add_argument("--write-axis", action="store_true", help="save recon/axis.json for reconstruct.py --reuse-axis")
     a = ap.parse_args()
+    if a.auto_setup:
+        st = auto_setup(a.scan, a.print_scale, a.disc, a.marker, a.count, fx=a.fx)
+        json.dump(st, open(os.path.join(a.scan, "setup.json"), "w"))
+        print(f"setup from markers: platter {st['platter_px']}, axis {st['object_px']}")
+        sys.exit(0)
     if a.solve_fx:
         f0 = a.fx or 525.0
         k0 = analyse(a.scan, a.print_scale, a.disc, a.marker, a.count, quiet=True, fx=f0)["scale_ring"]

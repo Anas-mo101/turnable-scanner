@@ -110,6 +110,8 @@ def find_cylinders(pts, nrm, idx, rng, thresh=0.5, min_pts=500, max_cyl=6, r_ran
             break
         ok, a, e1, e2, c2 = best
         for _ in range(3):                                           # least-squares refinement
+            if ok.sum() < max(10, min_pts // 2):                     # the candidate fell apart: dropped below
+                break
             sel = idx[ok]
             # re-estimate axis as the direction of least variance of the normals, then the circle
             u, s, vt = np.linalg.svd(nrm[sel] - nrm[sel].mean(0), full_matrices=False)

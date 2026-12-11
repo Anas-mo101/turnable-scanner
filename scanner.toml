@@ -1,0 +1,25 @@
+# Turntable scanner settings (read by ./scan and the GUI). Command-line options override them for one run.
+
+[paths]
+scans = "scans"            # where scan folders go, relative to this file
+
+[rig]
+port = "auto"              # turntable serial port; "auto" = the only /dev/ttyUSB* or /dev/ttyACM*
+poses = 72                 # poses per full turn
+avg = 5                    # depth frames averaged per pose (more barely helps)
+warmup = 45.0              # seconds of Kinect streaming before pose 0
+settle = 500               # ms to wait after each move
+speed = 15.0               # platter speed, deg/s
+
+[sheet]                    # the printed marker sheet (tools/make_markers.py)
+print_scale = 1.01         # the 100 mm bar measured 101 mm
+disc = 200.0
+marker = 35.0
+count = 6
+
+[build]
+voxel_mm = 1.0             # TSDF voxel
+trunc = 3.0                # TSDF truncation, in voxels
+grazing = 0.25             # drop pixels seen at a glancing angle
+close = "poisson"          # poisson (always closed) or patch
+base = "cut"               # cut: level on the fitted platter and cut 3 mm up; crop: old 6 mm crop

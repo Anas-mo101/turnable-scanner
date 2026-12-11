@@ -1,0 +1,7 @@
+#!/usr/bin/env bash
+# The turntable scanner's single entry point:  ./scan help   (or put this folder on PATH)
+HERE="$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")" && pwd)"
+source "$HERE/env.sh"
+export PYTHONPATH="$HERE${PYTHONPATH:+:$PYTHONPATH}"
+[ "$1" = "help" ] && set -- --help
+exec "$HERE/.venv/bin/python" -m scanner "$@"

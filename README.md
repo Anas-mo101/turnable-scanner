@@ -2,10 +2,35 @@
 
 A motorised turntable and Xbox 360 Kinect (v1) capture rig for 3D scanning objects up to about 50 × 50 × 50 cm. The turntable rotates the object in exact steps; the Kinect captures averaged depth and colour at each pose; reconstruction fuses the poses into a mesh (closed for editing, open for measuring). Realistic accuracy on small matte parts is about 0.5 mm after scale calibration.
 
+## Quick start: the `scan` command
+
+Everything goes through one command (it sets up the libfreenect paths and the virtualenv itself):
+
+```bash
+./scan capture bracket       # warm up, turn the platter, record 72 poses (about 4 min)
+./scan build bracket         # closed mesh.stl + mesh_open.stl for measuring (about 5 min, 1 min with --reuse-axis)
+./scan measure bracket       # planes, cylinders, distances -> scans/bracket/recon/measure.txt
+./scan all bracket           # the three in a row
+./scan list                  # all scans: C captured, S setup, B built, M measured
+./scan status bracket        # details and file paths
+./scan calibrate NAME        # once per camera setup: Kinect scale from the marker sheet in that scan
+./scan check NAME            # turntable report from the markers (direction, angle error, wobble)
+./scan preview               # live view to position the camera
+./scan turntable             # interactive turntable shell
+./scan config                # settings in use
+```
+
+Settings are in `scanner.toml` (port, poses, sheet print scale, build options); options such as `--poses 36` override them for one run. With the marker sheet on the platter no clicks are needed: the platter and axis are found from the markers (`setup.json`, source "markers"). Without the sheet, `./scan build NAME --click` opens the click window. `--axis-from OTHER` reuses the axis of an earlier scan made from the same camera position. Each step logs to `scans/NAME/logs/`.
+
+The scripts in `host/` still work on their own (below); `scanner/` is the core both the command and the planned GUI use: `config.py` (settings), `project.py` (scan folders and their state), `steps.py` (each step as a child process with progress callbacks).
+
 ## Layout
 
 ```
 firmware/turntable/turntable.ino   Arduino Nano firmware (serial control)
+scan                               The single command (see Quick start)
+scanner.toml                       Settings for it
+scanner/                           Core package: config, project state, steps with progress
 host/turntable.py                  Python driver and interactive shell for the firmware
 host/capture.py                    Turntable + Kinect capture script
 host/preview.py                    Live Kinect preview for positioning
