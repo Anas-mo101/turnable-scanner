@@ -131,8 +131,9 @@ source env.sh
 1. The first run opens frame 0 and asks for two clicks: a **bare spot on the platter top** (gives the platter plane / "up") and the **middle of the object** (first guess of the rotation axis). They are saved in `setup.json`; use `--reselect` to redo them, or `--platter-px U V --object-px U V` to skip the window. The second click only has to be roughly right: the axis search covers +-90 mm.
 2. The axis position, tilt and rotation direction are found from the data (`host/axiscal.py`: dense clouds, point-to-plane residuals, a global search, then an ICP-style fit). `--reuse-axis` skips it on later runs. Calibrate once on an **asymmetric, off-centre** object and reuse the axis for everything else while the camera and turntable stay put: a symmetric object (mug, bottle) carries almost no information about the axis position or rotation direction (the program warns when the direction is not clear-cut).
 3. Each frame is cropped to a cylinder around the axis, glancing-angle pixels are dropped (`--grazing`), and the frames are fused with a TSDF volume (`--voxel` 1 mm, `--trunc` 3 voxels, which gave the least bias on real scans; the voxel grows automatically for big objects).
-4. `mesh_open.stl` is the scanned surface only, **use this for measuring**. `mesh.ply/stl` is closed for printing and editing: `--close poisson` (default) is always closed and manifold but rounds sharp edges by about 0.1 mm and thickens thin walls by about 0.2 mm; `--close patch` fills holes triangle by triangle (sharper, may fail); `--no-close` skips it.
-5. Output goes to `<scan>/recon/`: `mesh_open.stl`, `mesh.ply`, `mesh.stl`, `points.ply`, `axis.json`, `preview.png`. Units are **mm, Z up, origin on the platter at the axis**.
+4. **Base** (`--base cut`, default): the platter right around the object is fused too, its plane is fitted on the fused mesh (about 0.3 mm noise on the marker sheet), the mesh is levelled so the platter is exactly z = 0, and the object is cut off it with a flat, clean edge at the TSDF truncation distance (3 mm). Lower than that, wall and platter blend into a flare (the outline grows by about 2 mm per side). The walls are then extended straight down from the cut, which is exact for vertical walls. The underside itself is never seen, so the bottom is closed flat: recesses underneath need a second scan with the part on its side. `--base-cut MM` sets the height; `--base crop` is the old behaviour (everything below `--min-height`, 6 mm, dropped, which left a solid 6.5 mm block). If the platter plane cannot be found (bad platter click), it warns and cuts at `--min-height`.
+5. `mesh_open.stl` is the scanned surface only, **use this for measuring**. `mesh.ply/stl` is closed for printing and editing: `--close poisson` (default) is always closed and manifold but rounds sharp edges by about 0.1 mm and thickens thin walls by about 0.2 mm; `--close patch` fills holes triangle by triangle (sharper, may fail); `--no-close` skips it.
+6. Output goes to `<scan>/recon/`: `mesh_open.stl`, `mesh.ply`, `mesh.stl`, `points.ply`, `axis.json`, `preview.png`. Units are **mm, Z up, origin on the platter at the axis**.
 
 `--diag` prints the registration residual against the angular separation of frame pairs: flat means sensor noise, rising means pose or axis error.
 
@@ -194,11 +195,11 @@ Do **not** use the axis from the markers for fusion (`--write-axis` is kept for 
 | feature | scan | ruler |
 |---|---|---|
 | width | 73.3-75.0 mm | 73.0 mm |
-| height | 72.05 mm | 72.5 mm |
+| height | 73.2 mm (72.05 before the base fit moved z = 0 by 1.2 mm) | 72.5 mm |
 | slot round end | 26.8 mm (at fx 525) | 27 mm |
-| outer depth | 42-44 mm | 39 mm flat-to-flat (not yet matched to the same faces) |
+| side face to side face | 38.5-39.0 mm | 39 mm |
 
-Fitted flat faces have 0.15-0.19 mm RMS flatness, so the fused surface is smooth; the frame-to-frame registration residual is about 0.8 mm (sensor noise), and the axis calibration fits to about 0.9 mm.
+The two side faces come out 3-4 deg from parallel in the scan, so that distance changes by about 1 mm with height; `measure.py` flags such pairs. Fitted flat faces have 0.15-0.19 mm RMS flatness, so the fused surface is smooth; the frame-to-frame registration residual is about 0.8 mm (sensor noise), and the axis calibration fits to about 0.9 mm.
 
 ## Scan setup notes
 
@@ -215,6 +216,6 @@ Fitted flat faces have 0.15-0.19 mm RMS flatness, so the fused surface is smooth
 - [x] Capture script tested end to end (48 poses, averaged depth)
 - [x] Kinect scale calibration from the marker sheet (fx = fy = 513, host/kinect_calib.json); checked with a ruler, not yet with calipers
 - [x] Turntable-axis calibration from the data (host/reconstruct.py)
-- [x] Open3D reconstruction, checked against ground truth in simulation (tools/) and on a real scan against ruler measurements (about 0.5 mm; one dimension unexplained)
+- [x] Open3D reconstruction, checked against ground truth in simulation (tools/) and on a real scan against ruler measurements (all four within about 0.5 mm)
 - [x] Watertight mesh (Poisson, closemesh.py), `mesh_open.stl` for measuring, `measure.py` for dimensions
 - [ ] Second-pass scan to cover the underside, and mesh merging

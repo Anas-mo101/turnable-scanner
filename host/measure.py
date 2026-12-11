@@ -155,6 +155,7 @@ def main():
         print("   (mesh is open: no volume)")
 
     rng = np.random.default_rng(0)
+    o3d.utility.random.seed(0)                                       # same planes, same labels on every run
     pts, nrm = sample(mesh)
     keep = pts[:, 2] > 1.5                                           # ignore the flat base we added
     pts, nrm = pts[keep], nrm[keep]
@@ -171,17 +172,22 @@ def main():
     for k, c in enumerate(cyl):
         print(f"  C{k}: diameter {2 * c['r']:.2f} mm  length {c['len']:.1f} mm  covers {c['arc']:.0f} deg of the circumference  "
               f"axis ({c['a'][0]:+.3f} {c['a'][1]:+.3f} {c['a'][2]:+.3f})  roundness {c['rms']:.2f} mm RMS")
-    print("\ndistances between parallel planes (within 2 degrees):")
+    print("\ndistances between near-parallel planes (within 6 degrees; mean of both directions, sorted):")
     shown = False
+    rows = []
     for i in range(len(planes)):
         for j in range(i + 1, len(planes)):
             ni, nj = planes[i]["n"], planes[j]["n"]
-            if abs(ni @ nj) > np.cos(np.radians(2.0)):
-                n = ni if ni @ nj > 0 else ni
-                d = abs((planes[j]["c"] - planes[i]["c"]) @ ni)
-                if d > 0.5:
-                    print(f"  P{i} - P{j}: {d:.2f} mm")
-                    shown = True
+            ang = np.degrees(np.arccos(min(1.0, abs(ni @ nj))))
+            if ang <= 6.0:
+                dc = planes[j]["c"] - planes[i]["c"]
+                d1, d2 = abs(dc @ ni), abs(dc @ nj)
+                if min(d1, d2) > 0.5:
+                    rows.append((0.5 * (d1 + d2), i, j, ang, abs(d1 - d2)))
+    for d, i, j, ang, spread in sorted(rows, key=lambda r: -r[0]):
+        warn = "  (faces not parallel in the scan: depends on where you measure)" if ang > 2 else ""
+        print(f"  P{i} - P{j}: {d:.2f} mm  (angle {ang:.1f} deg, the two directions differ by {spread:.2f} mm){warn}")
+        shown = True
     if not shown:
         print("  none")
 

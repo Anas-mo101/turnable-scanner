@@ -300,7 +300,11 @@ def poisson_close(mesh, depth=9, spacing=0.35, trim=0.0, verbose=True):
         e = np.roll(xy, -1, axis=0) - xy
         out = np.stack([e[:, 1], -e[:, 0]], axis=1) * (1.0 if area > 0 else -1.0)
         out /= np.linalg.norm(out, axis=1, keepdims=True) + 1e-12
-        for a, b, o in zip(xy, np.roll(xy, -1, axis=0), out):
+        zl = lp[:, 2]
+        at_base = (zl < zl.min() + 0.5) & (np.roll(zl, -1) < zl.min() + 0.5)
+        for a, b, o, ok in zip(xy, np.roll(xy, -1, axis=0), out, at_base):
+            if not ok:
+                continue                                              # loop climbs into a hole in the wall: Poisson fills that
             ln = np.linalg.norm(b - a)
             for u in np.arange(0, ln, spacing):
                 p = a + (b - a) * (u / max(ln, 1e-9))

@@ -206,6 +206,58 @@ def calibrate(n0, c0, clouds, thetas, offsets):
 # ---------------------------------------------------------------- preview renderer
 
 
+def cut_base(mesh, scale, cut_mm, min_piece, min_cut_mm=0.0, fallback_mm=6.0):
+    """Level the mesh on the fused platter and cut the object off it with a flat, clean bottom edge.
+
+    The platter was fused together with the object, so its surface is in the mesh near z = 0.  A plane is fitted
+    to the upward-facing vertices there, the mesh is moved so that plane is exactly z = 0, and everything below
+    the cut height is clipped away (a straight cut, so the bottom loop is clean).  Below the cut the object's
+    walls cannot be told from the platter; closing extends them straight down, which is only that small height.
+    """
+    mm = 1.0 if scale == 1000.0 else 0.001
+    mesh.compute_vertex_normals()
+    v = np.asarray(mesh.vertices)
+    vn = np.asarray(mesh.vertex_normals)
+    cand = v[(np.abs(v[:, 2]) < 3 * mm) & (vn[:, 2] > 0.9)]
+    if len(cand) < 200:
+        cut = fallback_mm * mm
+        print(f"   base: WARNING too little platter in the mesh to fit its plane (check the platter click); "
+              f"cutting at --min-height, {fallback_mm:.1f} mm")
+    else:
+        keep = np.ones(len(cand), bool)
+        for _ in range(6):                                   # robust plane z = a x + b y + c
+            A = np.c_[cand[keep, :2], np.ones(keep.sum())]
+            coef = np.linalg.lstsq(A, cand[keep, 2], rcond=None)[0]
+            r = cand[:, 2] - np.c_[cand[:, :2], np.ones(len(cand))] @ coef
+            sd = 1.4826 * np.median(np.abs(r[keep]))
+            keep = np.abs(r) < max(3 * sd, 0.1 * mm)
+        nrm = normalize(np.array([-coef[0], -coef[1], 1.0]))
+        tilt = np.degrees(np.arccos(nrm[2]))
+        # rotate the platter normal onto +z, then shift the plane to z = 0
+        ax = np.cross(nrm, [0, 0, 1.0])
+        R = rodrigues(normalize(ax), np.arcsin(min(1.0, np.linalg.norm(ax)))) if np.linalg.norm(ax) > 1e-9 else np.eye(3)
+        mesh.rotate(R, center=(0, 0, 0))
+        p0 = R @ np.array([0, 0, coef[2]])
+        mesh.translate((0, 0, -p0[2]))
+        # Default: above the platter noise AND above the TSDF truncation band, where wall and platter blend into a
+        # flared fillet (measured: the outline grows by ~2 mm per side in the bottom 3 mm).
+        cut = (cut_mm if cut_mm is not None else max(0.6, 3 * sd / mm, min_cut_mm)) * mm
+        print(f"   base: platter plane fitted on {keep.sum()} vertices, noise {sd / mm:.2f} mm, "
+              f"{tilt:.2f} deg from the axis, offset {coef[2] / mm:+.2f} mm; cutting at {cut / mm:.2f} mm")
+    t = o3d.t.geometry.TriangleMesh.from_legacy(mesh)
+    t = t.clip_plane(point=o3d.core.Tensor([0.0, 0.0, cut]), normal=o3d.core.Tensor([0.0, 0.0, 1.0]))
+    mesh = t.to_legacy()
+    mesh.remove_duplicated_vertices()
+    mesh.remove_unreferenced_vertices()
+    tri_cl, n_tri, _ = mesh.cluster_connected_triangles()
+    tri_cl, n_tri = np.asarray(tri_cl), np.asarray(n_tri)
+    keep_ids = np.where(n_tri >= max(min_piece, 0.01) * n_tri.max())[0]
+    mesh.remove_triangles_by_mask(~np.isin(tri_cl, keep_ids))
+    mesh.remove_unreferenced_vertices()
+    mesh.compute_vertex_normals()
+    return mesh
+
+
 def render_views(mesh, size=340, views=((-90, 20, "front"), (0, 20, "side"), (90, 20, "back"), (-90, 80, "top"))):
     """Flat-shaded orthographic renders (painter's algorithm), side by side."""
     v = np.asarray(mesh.vertices)
@@ -254,6 +306,12 @@ def main():
     ap.add_argument("--reselect", action="store_true", help="redo the two clicks")
     ap.add_argument("--radius", type=float, default=0.20, help="crop radius around the axis, metres (default 0.20)")
     ap.add_argument("--min-height", type=float, default=0.006, help="ignore everything lower than this above the platter, metres")
+    ap.add_argument("--base", choices=["cut", "crop"], default="cut",
+                    help="cut: fuse the platter too, find its plane and cut the object just above it (default); "
+                         "crop: drop everything below --min-height (old behaviour, leaves a solid block at the bottom)")
+    ap.add_argument("--base-cut", type=float, default=None,
+                    help="height of the base cut above the fitted platter plane, mm (default: the TSDF truncation "
+                         "distance, 3 mm, below which wall and platter blend; the walls are extended straight down from it)")
     ap.add_argument("--max-height", type=float, default=0.60, help="ignore everything higher than this, metres")
     ap.add_argument("--voxel", type=float, default=0.001,
                     help="TSDF voxel size, metres (default 1 mm; grows automatically for objects larger than ~25 cm)")
@@ -434,6 +492,18 @@ def main():
     # (Open3D 0.20's ScalableTSDFVolume returns an empty mesh, so a UniformTSDFVolume is used,
     #  sized to the object's bounding box.)
     print("fusing...")
+    r_obj = None
+    if args.base == "cut":
+        # footprint radius of the object, so only the platter right around it is fused (it is cut away later)
+        lats = []
+        for i in range(0, nfr, max(1, nfr // 12)):
+            P, V = pts_cam[i]
+            m = crop_mask(P, V, n_ax, c_ax, args.radius, args.min_height, args.max_height)
+            rel = P[m] - c_ax
+            h = rel @ n_ax
+            lats.append(np.linalg.norm(rel - h[:, None] * n_ax, axis=1))
+        r_obj = float(np.percentile(np.concatenate(lats), 99.5)) + 0.015
+        print(f"   base: fusing the platter out to {1000 * r_obj:.0f} mm from the axis, to cut the object off it later")
     masked, poses = [], []
     lo = np.full(3, np.inf)
     hi = np.full(3, -np.inf)
@@ -441,6 +511,8 @@ def main():
     for i in range(nfr):
         P, V = pts_cam[i]
         m = crop_mask(P, V, n_ax, c_ax, args.radius, args.min_height, args.max_height)
+        if r_obj is not None:
+            m |= crop_mask(P, V, n_ax, c_ax, r_obj, -0.004, args.min_height + 0.001)
         if args.grazing > 0:
             nrm, okn = depth_normals(P, V)
             ray = P / np.maximum(np.linalg.norm(P, axis=-1, keepdims=True), 1e-9)
@@ -516,6 +588,9 @@ def main():
     T[:3, :3] = scale * M
     T[:3, 3] = -scale * (M @ c_ax)
     mesh.transform(T)
+    if r_obj is not None:
+        mesh = cut_base(mesh, scale, args.base_cut, args.min_piece, min_cut_mm=args.trunc * voxel * 1000,
+                        fallback_mm=args.min_height * 1000)
     o3d.io.write_triangle_mesh(os.path.join(out, "mesh_open.stl"), mesh)       # the scanned surface only: use this for measuring
     if not args.no_close:
         print(f"closing the mesh ({args.close})...")
