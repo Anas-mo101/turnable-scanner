@@ -393,7 +393,6 @@ def main():
 
     P0, V0 = pts_cam[0]
     pl = point_at(P0, V0, *setup["platter_px"])
-    ob = point_at(P0, V0, *setup["object_px"])
 
     # ---- platter plane from a small patch around the first click
     near = np.linalg.norm(P0 - pl, axis=-1) < 0.025
@@ -406,6 +405,14 @@ def main():
         print("   WARNING: low inlier share, the click may not be on a flat bare platter area")
     if n @ pl > 0:                                          # make the normal point towards the camera
         n = -n
+    # The axis found from the marker sheet is a point ON the platter, so follow the camera ray to the plane: there
+    # may be no depth at that pixel (dark, shiny or hollow object), and the object's surface would be the wrong point.
+    if setup.get("source") == "markers":
+        u, v = setup["object_px"]
+        ray = np.array([(u - K["cx"]) / K["fx"], (v - K["cy"]) / K["fy"], 1.0])
+        ob = ray * ((pl @ n) / (ray @ n))
+    else:
+        ob = point_at(P0, V0, *setup["object_px"])
     # axis starting guess: the object click projected onto the platter plane
     c0 = ob - ((ob - pl) @ n) * n
 
@@ -457,7 +464,9 @@ def main():
         sizes = [len(c) for c in clouds]
         print(f"   points per frame: min {min(sizes)}, median {int(np.median(sizes))}, max {max(sizes)}")
         if min(sizes) < 100:
-            raise SystemExit("some frames have almost no object points: check --radius, --min-height and the clicks")
+            raise SystemExit("some frames have almost no object points. Usually the Kinect cannot see the object: dark, "
+                             "shiny, transparent or very thin things give no depth (give it a removable matte coating, e.g. "
+                             "powder or matte spray, and rescan). Otherwise check --radius, --min-height and the clicks")
         offsets = [1, 3, 8] if nfr >= 24 else [1, max(1, nfr // 4)]
         print("calibrating the rotation axis (global search, then refinement)...")
         cal = Calibrator(clouds, norms, thetas, offsets)
