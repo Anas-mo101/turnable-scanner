@@ -37,6 +37,12 @@ class Turntable:
         raise TurntableError("no READY banner: check port, baud rate and that the firmware is uploaded")
 
     def close(self):
+        """Release the motor, then close. A held motor at full current heats the motor and the driver, and the
+        Nano holds it from power-up, so every program that used the table lets go of it when it is done."""
+        try:
+            self._cmd("EN 0", timeout=1.0)       # refused while a move runs: the firmware's idle timer does it then
+        except Exception:
+            pass
         try:
             self.ser.close()
         except Exception:
@@ -105,6 +111,10 @@ class Turntable:
 
     def enable(self, on=True):
         self._cmd(f"EN {1 if on else 0}")
+
+    def idle(self, ms):
+        """Release the motor this long after the last move (0 = hold forever). Needs firmware with IDLE."""
+        self._cmd(f"IDLE {int(ms)}")
 
     def stop(self):
         self._send("STOP")

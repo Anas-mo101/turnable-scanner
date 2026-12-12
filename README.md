@@ -147,6 +147,7 @@ Serial protocol, 115200 baud, one command per line, angles in platter degrees:
 | `ACCEL <deg/s²>` | `OK ACCEL ...` | max 200, default 30 |
 | `SETTLE <ms>` | `OK SETTLE ...` | wait after each move before `DONE`, default 400 |
 | `EN <0\|1>` | `OK EN ...` | 0 releases the motor |
+| `IDLE <ms>` | `OK IDLE ...` | release the motor this long after the last move (default 10000, 0 = never) |
 | `STOP` | `DONE <deg>` | decelerates to a stop |
 
 Errors reply `ERR <reason>` (`BUSY`, `BAD_ARG`, `RANGE`, `UNKNOWN`).

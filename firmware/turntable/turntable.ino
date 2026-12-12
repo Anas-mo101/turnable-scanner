@@ -22,8 +22,14 @@
  *   ACCEL <deg/s^2>   -> OK ACCEL <deg/s^2>
  *   SETTLE <ms>       -> OK SETTLE <ms>   (wait after each move before DONE)
  *   EN <0|1>          -> OK EN <0|1>      (0 releases the motor, 1 holds it)
+ *   IDLE <ms>         -> OK IDLE <ms>     (release the motor after this long without a move; 0 = never)
  *   STOP              -> decelerates to a stop, then DONE <deg>
  *   Errors            -> ERR <reason>  (BUSY, BAD_ARG, RANGE, UNKNOWN)
+ *
+ * The motor is energised only while it is needed: it is released IDLE ms (default 10 s)
+ * after the last move, and switched on again by the next move. A held motor at full
+ * current is what makes a NEMA17 and the driver hot. While released the platter is
+ * held by gear friction only; the position count is kept.
  *
  * DONE is sent only when the move is finished AND the settle time has passed,
  * so the host can capture right after receiving it.
@@ -59,6 +65,8 @@ const float MAX_DEG_PER_SEC  = 60.0;    // caps keep the step rate within what a
 const float MAX_DEG_PER_SEC2 = 200.0;
 const float MAX_ABS_DEG      = 3600.0;  // 10 revolutions either side of zero
 uint16_t settleMs = 400;
+uint32_t idleMs = 10000;           // release the motor this long after the last move (0 = hold forever)
+const uint32_t MAX_IDLE_MS = 3600000UL;
 
 AccelStepper stepper(AccelStepper::DRIVER, PIN_STEP, PIN_DIR);
 
@@ -67,6 +75,8 @@ bool settling = false;
 bool stopRequested = false;
 float targetDeg = 0.0f;            // where the platter is meant to be (absolute)
 unsigned long settleStart = 0;
+bool held = true;                  // motor coils energised
+unsigned long lastActive = 0;      // millis() of the last move or hold command
 
 // ---------------- helpers ----------------
 inline long  degToSteps(float d) { return lroundf(d * STEPS_PER_DEG); }
@@ -74,6 +84,19 @@ inline float stepsToDeg(long s)  { return (float)s / STEPS_PER_DEG; }
 inline float degToSps(float d)   { return d * STEPS_PER_DEG; }
 
 bool busy() { return moving || settling; }
+
+void holdOn() {
+  lastActive = millis();
+  if (held) return;
+  stepper.enableOutputs();
+  held = true;
+  delay(20);                       // let the driver's current regulation settle before the first step
+}
+
+void holdOff() {
+  stepper.disableOutputs();
+  held = false;
+}
 
 void applyMoveSettings() {
   stepper.setMaxSpeed(degToSps(moveDegPerSec));
@@ -89,7 +112,7 @@ void startMove(float newTargetDeg) {
   targetDeg = newTargetDeg;
   stopRequested = false;
   applyMoveSettings();
-  stepper.enableOutputs();
+  holdOn();
   stepper.moveTo(degToSteps(targetDeg));
   moving = true;
 }
@@ -163,8 +186,15 @@ void handleCommand(char *line) {
   }
   if (!strcmp(cmd, "EN")) {
     if (!hasArg) { Serial.println(F("ERR BAD_ARG")); return; }
-    if (val >= 0.5f) stepper.enableOutputs(); else stepper.disableOutputs();
+    if (val >= 0.5f) holdOn(); else holdOff();
     Serial.print(F("OK EN ")); Serial.println(val >= 0.5f ? 1 : 0);
+    return;
+  }
+  if (!strcmp(cmd, "IDLE")) {
+    if (!hasArg || val < 0.0f || val > (float)MAX_IDLE_MS) { Serial.println(F("ERR BAD_ARG")); return; }
+    idleMs = (uint32_t)val;
+    lastActive = millis();
+    Serial.print(F("OK IDLE ")); Serial.println(idleMs);
     return;
   }
   Serial.println(F("ERR UNKNOWN"));
@@ -192,7 +222,8 @@ void setup() {
   stepper.setPinsInverted(INVERT_DIR, false, true);   // enable is active LOW
   stepper.setMinPulseWidth(3);
   applyMoveSettings();
-  stepper.enableOutputs();                            // hold the platter from power-up
+  stepper.enableOutputs();                            // held at power-up, released after IDLE ms
+  lastActive = millis();
 
   Serial.begin(115200);
   Serial.print(F("READY TURNTABLE SPR "));
@@ -215,6 +246,9 @@ void loop() {
     }
   } else if (settling && (millis() - settleStart) >= settleMs) {
     settling = false;
+    lastActive = millis();
     printDone();
+  } else if (held && idleMs > 0 && (millis() - lastActive) >= idleMs) {
+    holdOff();                                      // idle: stop heating the motor and the driver
   }
 }

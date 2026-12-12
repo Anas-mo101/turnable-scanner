@@ -196,6 +196,7 @@
     <li>If your board has a PDN/UART pad or jumper, check its setting for standalone mode.</li>
     <li>Keep the motor wires twisted and apart from the signal wires.</li>
     <li>Add a heatsink to the driver and keep some airflow.</li>
+    <li>Heat: the motor is only powered while it moves and for 10 s after (the firmware releases it). If it still gets too hot to touch for long, lower Vref: a slow, light platter needs far less than the motor's rated current (try 0.8–1.0 V, about 0.6–0.7 A) and the torque only has to be enough that it never skips.</li>
   </ul>
 </main>
 </body>
