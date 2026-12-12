@@ -138,7 +138,7 @@ async function selectScan(name, keepView) {
     a.href = `${f}/recon/${file}?download`;
   }
   $('#measure').textContent = s.measure ? s.measure.replace(/^.*mesh_open\.stl:.*\n/, '') : (s.built ? 'Not measured yet: press Measure.' : '—');
-  $$('#actions button').forEach((b) => {
+  $$('#actions button[data-act]').forEach((b) => {
     b.style.display = s.merged_from && b.dataset.act !== 'measure' ? 'none' : '';   // a merge has nothing to build or calibrate
     if (b.dataset.act !== 'calibrate' && b.dataset.act !== 'check')
       b.disabled = b.dataset.act === 'measure' ? !s.built : (!s.captured || (b.dataset.reuse && !s.built));
@@ -146,7 +146,7 @@ async function selectScan(name, keepView) {
   viewer.load(s.built ? `${f}/recon/${$('input[name=which]:checked').value}` : null);
 }
 
-$$('#actions button').forEach((b) => b.addEventListener('click', async () => {
+$$('#actions button[data-act]').forEach((b) => b.addEventListener('click', async () => {
   if (!current) return;
   if (b.dataset.act === 'calibrate' &&
       !confirm('Solve the Kinect scale from the marker sheet in this scan and save it for all future builds?')) return;
@@ -155,6 +155,27 @@ $$('#actions button').forEach((b) => b.addEventListener('click', async () => {
   } catch (e) { alert(e.message); }
 }));
 $$('input[name=which]').forEach((r) => r.addEventListener('change', () => current && selectScan(current, true)));
+$('#delscan').addEventListener('click', async () => {
+  if (!current) return;
+  const name = current;
+  let info;
+  try { info = await api(`/api/scans/${encodeURIComponent(name)}`); } catch (e) { alert(e.message); return; }
+  const what = info.captured ? `${info.frames} captured poses and ` : '';
+  const used = info.used_by && info.used_by.length
+    ? `\n\n${info.used_by.join(', ')} was merged from it and keeps its own mesh (it just loses the link).` : '';
+  if (!confirm(`Delete scan "${name}"?\n\nThis removes ${what}the mesh files (${info.size_mb} MB) from disk and cannot be undone.${used}`)) return;
+  try {
+    await fetch(`/api/scans/${encodeURIComponent(name)}`, { method: 'DELETE' }).then(async (r) => {
+      if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || `${r.status} ${r.statusText}`);
+    });
+    current = null;
+    history.replaceState(null, '', '#');
+    $('#scantab').disabled = true;
+    $('#scantab').textContent = 'Scan';
+    showTab('live');
+    poll();
+  } catch (e) { alert(e.message); }
+});
 $('#stopjob').addEventListener('click', () => api('/api/job/stop', {}));
 
 $('#newform').addEventListener('submit', async (ev) => {
@@ -214,6 +235,7 @@ const viewer = (() => {
   camera.up.set(0, 0, 1);                                     // scans are Z-up, millimetres
   const controls = new OrbitControls(camera, renderer.domElement);
   controls.enableDamping = true;
+  controls.zoomSpeed = 1.5;
   scene.add(new THREE.HemisphereLight(0xffffff, 0x8899aa, 1.6));
   const sun = new THREE.DirectionalLight(0xffffff, 1.4);
   scene.add(sun);

@@ -59,6 +59,28 @@ def grab_color():
     return cv2.cvtColor(rgb, cv2.COLOR_RGB2BGR)
 
 
+def check_view(color, depth):
+    """Warn (never abort) when the camera is too far away or the marker sheet is hard to see: a scan from
+    beyond about 0.65 m is noisier and the markers become too small to find."""
+    h, w = depth.shape
+    centre = depth[h // 4: 3 * h // 4, w // 4: 3 * w // 4]
+    valid = centre[centre > 0]
+    dist = float(np.median(valid)) if len(valid) else float("nan")
+    try:
+        from markers import detect
+        found = detect(cv2.cvtColor(color, cv2.COLOR_BGR2GRAY))
+        sizes = [float(np.linalg.norm(c[0] - c[1])) for c in found.values()]
+    except Exception:
+        found, sizes = None, []
+    seen = "?" if found is None else str(len(found))
+    print(f"   view check: object/platter at {dist:.0f} mm, {seen} marker(s) visible"
+          + (f", about {np.median(sizes):.0f} px wide" if sizes else ""))
+    if dist > 650 or (found is not None and len(found) < 3):
+        print("!! WARNING: the camera looks too far away (aim for 500-600 mm) or the marker sheet is not fully in view.")
+        print("!!   Beyond 0.65 m the depth gets noisier and the markers too small for the automatic setup.")
+        print("!!   When raising the camera for a second height, move it up AND towards the platter, tilted down.")
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--port", required=True)
@@ -101,6 +123,7 @@ def main():
             color = grab_color()
             if i == 0:
                 first_gray = _gray(color)
+                check_view(color, depth)
             elif not motion_checked and angle >= 30:
                 # Is the platter really turning?  After 30 degrees the picture of the object must have changed.
                 # Colour, not depth: depth drifts for the first minute after the Kinect starts.

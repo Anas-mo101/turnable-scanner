@@ -52,3 +52,6 @@ button.primary:hover:not(:disabled) { background:#1d4fd8; }
 #mergelist { max-height: 13em; overflow-y: auto; margin-bottom: 8px; }
 #mergelist label { display: block; }
 #mergeform select { width: 100%; }
+#delscan { margin-left: auto; }
+button.danger { color: var(--bad); border-color: var(--bad); }
+button.danger:hover:not(:disabled) { background: var(--bad); color: #fff; }

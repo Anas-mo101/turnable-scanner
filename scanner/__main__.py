@@ -5,6 +5,7 @@
     scan capture NAME                 turn the platter and record (settings from scanner.toml)
     scan build NAME                   reconstruct: closed mesh.stl + mesh_open.stl for measuring
     scan merge OUT A B [C ...]        merge scans of one object (other camera heights, flipped over, ...)
+    scan delete NAME                  remove a scan from disk (asks first; --yes skips the question)
     scan measure NAME                 planes, cylinders and distances -> recon/measure.txt
     scan all NAME                     capture + build + measure
     scan calibrate NAME               solve the Kinect scale from the marker sheet in a scan (once per setup)
@@ -136,6 +137,9 @@ def main(argv=None):
     s.add_argument("sources", nargs="+", metavar="SCAN", help="two or more built scans; the first is the reference")
     s.add_argument("--orient", choices=["same", "any"], default="any",
                    help="same: the object did not move, only the camera height changed; any: also flipped / on its side (default)")
+    s = sub.add_parser("delete", help="remove a scan from disk")
+    s.add_argument("name")
+    s.add_argument("--yes", action="store_true", help="do not ask for confirmation")
     s = sub.add_parser("measure", help="fit planes and cylinders")
     s.add_argument("name")
     s = sub.add_parser("all", help="capture + build + measure")
@@ -208,6 +212,20 @@ def main(argv=None):
             steps.merge(p, cfg, a.sources, orient=a.orient, **rep.cb())
             print(f"merged in {time.time() - t:.0f} s")
             show_status(p)
+        elif a.cmd == "delete":
+            p = proj()
+            if not p.exists():
+                raise steps.StepFailed(f"no such scan: {p.name}")
+            used = p.used_by()
+            print(f"{p.name}: {p.disk_mb()} MB" + (f"; merged into {', '.join(used)} (those keep their own mesh)" if used else ""))
+            if not a.yes and input("delete it for good? [y/N] ").strip().lower() not in ("y", "yes"):
+                print("kept")
+                return 0
+            try:
+                p.delete()
+            except (ValueError, OSError) as e:
+                raise steps.StepFailed(str(e))
+            print(f"deleted {p.name}")
         elif a.cmd == "measure":
             do_measure(proj(), cfg, rep)
         elif a.cmd in ("calibrate", "check"):

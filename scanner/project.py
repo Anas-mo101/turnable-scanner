@@ -3,6 +3,7 @@ import glob
 import json
 import os
 import re
+import shutil
 import time
 
 NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]*$")
@@ -22,6 +23,25 @@ class Project:
 
     def exists(self):
         return os.path.isdir(self.path)
+
+    def disk_mb(self):
+        total = 0
+        for d, _, fs in os.walk(self.path):
+            total += sum(os.path.getsize(os.path.join(d, f)) for f in fs if os.path.isfile(os.path.join(d, f)))
+        return round(total / 1e6, 1)
+
+    def delete(self):
+        """Remove the scan folder. Only a real folder directly inside the scans directory is ever removed
+        (a symlink or anything that resolves elsewhere is refused)."""
+        root = os.path.realpath(self.cfg["paths"]["scans_abs"])
+        target = os.path.realpath(self.path)
+        if not os.path.isdir(self.path) or os.path.islink(self.path) or os.path.dirname(target) != root:
+            raise ValueError(f"{self.name}: not a scan folder inside {root}")
+        shutil.rmtree(target)
+
+    def used_by(self):
+        """Merged scans that were made from this one."""
+        return [p.name for p in list_projects(self.cfg) if self.name in p.status().get("merged_from", [])]
 
     def status(self):
         """What has been done, derived from the files (so it is right whichever tool made them)."""

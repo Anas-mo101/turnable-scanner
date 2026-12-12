@@ -213,8 +213,23 @@ def create_app():
         info = scan_info(p)
         mt = os.path.join(p.recon, "measure.txt")
         info["measure"] = open(mt).read() if os.path.exists(mt) else None
+        info["size_mb"] = p.disk_mb()
+        info["used_by"] = p.used_by()
         info["logs"] = sorted(os.listdir(p.logs)) if os.path.isdir(p.logs) else []
         return jsonify(info)
+
+    @app.delete("/api/scans/<name>")
+    def delete_scan(name):
+        p = project(name)
+        if not p.exists():
+            abort(404)
+        if jobs.busy():
+            return jsonify(error="a job is running: wait for it to finish or stop it first"), 409
+        try:
+            p.delete()
+        except (ValueError, OSError) as e:
+            return jsonify(error=str(e)), 400
+        return jsonify(deleted=name)
 
     @app.get("/files/<name>/<path:rel>")
     def files(name, rel):

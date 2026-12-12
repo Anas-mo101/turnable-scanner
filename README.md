@@ -59,6 +59,8 @@ Settings are in `scanner.toml` (port, poses, sheet print scale, build options); 
 
 The scripts in `host/` still work on their own (below); `scanner/` is the core both the command and the planned GUI use: `config.py` (settings), `project.py` (scan folders and their state), `steps.py` (each step as a child process with progress callbacks).
 
+Deleting a scan: `scan delete NAME` (asks first; `--yes` skips the question), or the **Delete scan** button in the web interface (shows the size and any merges built from it, cannot be undone, refused while a job runs). Only plain folders inside the scans directory are ever removed.
+
 ## Merging scans (other camera heights, flipped object)
 
 One camera position cannot see tops, undersides, or the inside of recesses. Scan the object several times and merge:

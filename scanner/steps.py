@@ -119,13 +119,23 @@ def _parse_build(line):
     return None
 
 
+def _bad_marker_setup(path):
+    """A setup written from markers whose axis point lies outside the picture came from a failed marker fit."""
+    try:
+        sj = json.load(open(path))
+        ox, oy = sj["object_px"]
+        return sj.get("source") == "markers" and not (0 <= ox < 640 and 0 <= oy < 480)
+    except (ValueError, KeyError, OSError):
+        return False
+
+
 def build(project, cfg, axis_from=None, reuse_axis=False, no_close=False, click=False, extra=(), **cb):
     """Reconstruct.  axis_from: another scan whose rotation axis to reuse (same camera and turntable position)."""
     b = cfg["build"]
-    if click:                                      # reconstruct.py opens its click window (needs a display)
-        if os.path.exists(project.file("setup.json")):
-            os.remove(project.file("setup.json"))
-    elif not os.path.exists(project.file("setup.json")):
+    sfile = project.file("setup.json")
+    if os.path.exists(sfile) and (click or _bad_marker_setup(sfile)):
+        os.remove(sfile)                           # --click: reconstruct.py opens its click window (needs a display)
+    if not click and not os.path.exists(sfile):
         try:
             setup(project, cfg, on_line=cb.get("on_line"), on_start=cb.get("on_start"))
         except StepFailed as e:

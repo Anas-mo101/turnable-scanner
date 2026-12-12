@@ -147,8 +147,10 @@ def analyse(scan, print_scale=1.0, disc=200.0, marker=35.0, count=6, quiet=False
     seen = [len(m) for m in per]
     say(f"markers seen per frame: min {min(seen)}, median {int(np.median(seen))}, max {max(seen)} "
         f"({sum(s > 0 for s in seen)}/{len(seen)} frames)")
-    if sum(s >= 2 for s in seen) < len(seen) // 2:
-        raise SystemExit("too few markers found: check lighting, focus and that the sheet is in view")
+    if sum(s >= 2 for s in seen) < len(seen) // 2 or np.median(seen) < 3:
+        raise SystemExit(f"too few markers found (median {int(np.median(seen))} per frame, 3 or more needed): check "
+                         f"lighting and focus, that the whole sheet is in view, and that the camera is not too far "
+                         f"(aim for 500-600 mm from the platter; the markers get too small beyond about 700 mm)")
 
     n = normalize(np.mean(normals, axis=0))
     e1, e2 = plane_basis(n)
@@ -209,6 +211,10 @@ def analyse(scan, print_scale=1.0, disc=200.0, marker=35.0, count=6, quiet=False
     ring_meas = np.median(list(radii.values()))
     size_meas = np.median(sizes)
     k_ring = geo["ring_r"] / ring_meas
+    if abs(k_ring - 1) > 0.25 or np.degrees(np.sqrt(np.mean(err ** 2))) > 10:
+        raise SystemExit(f"the marker fit makes no sense (ring radius {1000 * ring_meas:.0f} mm against "
+                         f"{1000 * geo['ring_r']:.0f} mm printed, angle error {np.degrees(np.sqrt(np.mean(err ** 2))):.0f} deg): "
+                         f"markers were mis-detected; check the view, the camera distance and the print scale")
     k_size = geo["marker"] / size_meas
     say(f"scale: ring radius {1000 * ring_meas:.2f} mm (printed {1000 * geo['ring_r']:.2f}) -> factor {k_ring:.4f}; "
         f"marker side {1000 * size_meas:.2f} mm (printed {1000 * geo['marker']:.2f}) -> factor {k_size:.4f}")

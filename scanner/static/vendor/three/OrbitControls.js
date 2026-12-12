@@ -494,7 +494,9 @@ class OrbitControls extends EventDispatcher {
 
 		function getZoomScale( delta ) {
 
-			const normalized_delta = Math.abs( delta ) / ( 100 * ( window.devicePixelRatio | 0 ) );
+			// LOCAL FIX: upstream divided by ( devicePixelRatio | 0 ), which is 0 (so the camera collapses) when the
+			// browser is zoomed out below 100 %; delta is now always in CSS pixels (see wheelPixels)
+			const normalized_delta = Math.abs( delta ) / 100;
 			return Math.pow( 0.95, scope.zoomSpeed * normalized_delta );
 
 		}
@@ -728,17 +730,31 @@ class OrbitControls extends EventDispatcher {
 
 		}
 
+		// LOCAL FIX: wheel delta in CSS pixels whatever the device reports: Firefox on Linux sends lines
+		// (deltaMode 1, about 3 per notch) and pages (2); a trackpad pinch (ctrlKey) sends tiny deltas
+		function wheelPixels( event ) {
+
+			let d = event.deltaY;
+			if ( event.deltaMode === 1 ) d *= 33;
+			else if ( event.deltaMode === 2 ) d *= window.innerHeight;
+			if ( event.ctrlKey ) d *= 10;
+			return d;
+
+		}
+
 		function handleMouseWheel( event ) {
 
 			updateZoomParameters( event.clientX, event.clientY );
 
-			if ( event.deltaY < 0 ) {
+			const dy = wheelPixels( event );
 
-				dollyIn( getZoomScale( event.deltaY ) );
+			if ( dy < 0 ) {
 
-			} else if ( event.deltaY > 0 ) {
+				dollyIn( getZoomScale( dy ) );
 
-				dollyOut( getZoomScale( event.deltaY ) );
+			} else if ( dy > 0 ) {
+
+				dollyOut( getZoomScale( dy ) );
 
 			}
 
