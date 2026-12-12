@@ -55,3 +55,11 @@ button.primary:hover:not(:disabled) { background:#1d4fd8; }
 #delscan { margin-left: auto; }
 button.danger { color: var(--bad); border-color: var(--bad); }
 button.danger:hover:not(:disabled) { background: var(--bad); color: #fff; }
+.verify.hidden { display:none; }
+.vgrid { display:grid; grid-template-columns:max-content 1fr; gap:12px; align-items:start; margin-top:8px; }
+#verifytable { border-collapse:collapse; font-size:12px; }
+#verifytable th, #verifytable td { padding:3px 8px; border-bottom:1px solid var(--line); text-align:right; }
+#verifytable th:first-child, #verifytable td:first-child { text-align:left; }
+#verifytable td.hint { text-align:left; }
+#verifyimg { width:100%; border:1px solid var(--line); border-radius:6px; }
+@media (max-width: 1100px) { .vgrid { grid-template-columns:1fr; } }

@@ -17,6 +17,7 @@ services:
       - ./scans:/app/scans
       - ./scanner.toml:/app/scanner.toml
       - ./host/kinect_calib.json:/app/host/kinect_calib.json
+      - ./cad/refpart_dims.toml:/app/cad/refpart_dims.toml:ro   # your caliper values for `verify`
       - /dev/bus/usb:/dev/bus/usb
       - /etc/localtime:/etc/localtime:ro      # local time in logs and scan dates
     devices:

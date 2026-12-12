@@ -1,7 +1,9 @@
 .git
 .venv
 scans
-cad
+cad/*
+!cad/refpart.stl
+!cad/refpart_dims.toml
 fixture_images
 wiring
 firmware

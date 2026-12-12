@@ -4,6 +4,7 @@ One job runs at a time (capture, build, merge, measure, calibrate, check), in a 
 page polls /api/state.  The live view is a child process (host/stream.py) relayed as MJPEG; it and the turntable
 connection are released before a capture, because only one program can hold the Kinect or the serial port.
 """
+import json
 import os
 import signal
 import struct
@@ -213,6 +214,14 @@ def create_app():
         info = scan_info(p)
         mt = os.path.join(p.recon, "measure.txt")
         info["measure"] = open(mt).read() if os.path.exists(mt) else None
+        info["verify"] = None                        # the accuracy report, unless the mesh was rebuilt after it
+        rj, mo = os.path.join(p.recon, "refcheck.json"), os.path.join(p.recon, "mesh_open.stl")
+        if os.path.exists(rj) and os.path.exists(mo) and os.path.getmtime(rj) >= os.path.getmtime(mo):
+            try:
+                with open(rj) as fh:
+                    info["verify"] = json.load(fh)
+            except ValueError:
+                pass
         info["size_mb"] = p.disk_mb()
         info["used_by"] = p.used_by()
         info["logs"] = sorted(os.listdir(p.logs)) if os.path.isdir(p.logs) else []
@@ -270,6 +279,8 @@ def create_app():
                 p, cfg, reuse_axis=bool(o.get("reuse_axis")), axis_from=axis_from, **cb))
         if action == "measure":
             return start_job("measure", name, lambda **cb: steps.measure(p, cfg, **cb))
+        if action == "verify":
+            return start_job("verify", name, lambda **cb: steps.verify(p, cfg, **cb))
         if action in ("calibrate", "check"):
             return start_job(action, name, lambda **cb: steps.calibrate(p, cfg, save=(action == "calibrate"), **cb))
         abort(404)

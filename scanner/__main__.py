@@ -7,6 +7,7 @@
     scan merge OUT A B [C ...]        merge scans of one object (other camera heights, flipped over, ...)
     scan delete NAME                  remove a scan from disk (asks first; --yes skips the question)
     scan measure NAME                 planes, cylinders and distances -> recon/measure.txt
+    scan verify NAME                  accuracy report for a scan of the printed reference part (cad/refpart.stl)
     scan all NAME                     capture + build + measure
     scan calibrate NAME               solve the Kinect scale from the marker sheet in a scan (once per setup)
     scan check NAME                   turntable report from the markers (direction, angle error, wobble)
@@ -142,6 +143,8 @@ def main(argv=None):
     s.add_argument("--yes", action="store_true", help="do not ask for confirmation")
     s = sub.add_parser("measure", help="fit planes and cylinders")
     s.add_argument("name")
+    s = sub.add_parser("verify", help="compare a scan of the reference part with its true shape")
+    s.add_argument("name")
     s = sub.add_parser("all", help="capture + build + measure")
     s.add_argument("name")
     capture_opts(s)
@@ -228,6 +231,10 @@ def main(argv=None):
             print(f"deleted {p.name}")
         elif a.cmd == "measure":
             do_measure(proj(), cfg, rep)
+        elif a.cmd == "verify":
+            p = proj()
+            steps.verify(p, cfg, **rep.cb())
+            print(f"\nerror colour map: {os.path.join(p.recon, 'refcheck.png')}")
         elif a.cmd in ("calibrate", "check"):
             p = proj()
             steps.calibrate(p, cfg, save=(a.cmd == "calibrate"), **rep.cb())

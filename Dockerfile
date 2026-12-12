@@ -65,6 +65,7 @@ WORKDIR /app
 COPY scan env.sh scanner.toml ./
 COPY tools/ tools/
 COPY host/ host/
+COPY cad/refpart.stl cad/refpart_dims.toml cad/
 COPY scanner/ scanner/
 EXPOSE 8080
 ENTRYPOINT ["/app/scan"]

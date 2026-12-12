@@ -1,0 +1,17 @@
+# Dimensions of the PRINTED reference part, measured with calipers, in mm.
+# Printers are off by 0.1-0.3 mm, so `scan verify` is only as good as these numbers.
+# Uncomment each line you have measured; the others fall back to the design value.
+
+# length = 80.0          # X, end to end
+# width = 55.0           # Y, side to side
+# height = 40.0          # table to tower top
+# tower_length = 25.0    # outer end face to the tower's inner wall (above the step)
+# tower_and_step = 40.0  # outer end face to the step's end wall
+# tower_rise = 24.0      # deck to tower top
+# step_rise = 12.0       # deck to step top
+# boss_height = 14.0     # deck to boss top
+# slot_width = 12.0
+# slot_depth = 14.0
+# bore_depth = 6.0
+# boss_diameter = 18.0
+# bore_diameter = 18.0

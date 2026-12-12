@@ -74,6 +74,7 @@
         <button data-act="build" class="primary">Build</button>
         <button data-act="build" data-reuse="1">Fast rebuild (keep axis)</button>
         <button data-act="measure">Measure</button>
+        <button data-act="verify" title="Accuracy report for a scan of the printed reference part (cad/refpart.stl)">Verify reference part</button>
         <button data-act="check">Check turntable</button>
         <button data-act="calibrate">Calibrate scale</button>
         <span class="sep"></span>
@@ -94,6 +95,14 @@
           <img id="thumb" alt="">
           <h3>Measurements</h3>
           <pre id="measure" class="mono small">—</pre>
+        </div>
+      </div>
+      <div id="verify" class="verify hidden">
+        <h3>Reference part accuracy</h3>
+        <div id="verifysum"></div>
+        <div class="vgrid">
+          <table id="verifytable"></table>
+          <a id="verifylink" target="_blank" title="Open full size"><img id="verifyimg" alt="Error colour map"></a>
         </div>
       </div>
     </section>

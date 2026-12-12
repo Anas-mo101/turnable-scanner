@@ -61,6 +61,16 @@ The scripts in `host/` still work on their own (below); `scanner/` is the core b
 
 Deleting a scan: `scan delete NAME` (asks first; `--yes` skips the question), or the **Delete scan** button in the web interface (shows the size and any merges built from it, cannot be undone, refused while a job runs). Only plain folders inside the scans directory are ever removed.
 
+## Checking accuracy with the reference part
+
+`cad/refpart.stl` (80 x 55 x 40 mm) has steps, a boss, a bore, a slot and an underside pocket of known size.
+
+1. Print it upright, no supports, in a **matte, light** filament (no silk or glossy, not black). 0.2 mm layers or finer.
+2. Measure the print with calipers and write the values into `cad/refpart_dims.toml`: printers are off by 0.1-0.3 mm, about the size of the error being measured.
+3. Scan and build it like any object, then `./scan verify NAME`, or press **Verify reference part** on the scan in the web interface (table and colour map appear under the 3D view).
+
+The report gives the surface error, every dimension against your caliper value, and a horizontal / vertical scale fit; `recon/refcheck.png` shows where the scan is inside (blue) or outside (red) the true surface. To judge merging, verify each single scan and then the merged one.
+
 ## Merging scans (other camera heights, flipped object)
 
 One camera position cannot see tops, undersides, or the inside of recesses. Scan the object several times and merge:

@@ -189,6 +189,14 @@ def merge(project, cfg, sources, orient="any", **cb):
 
 
 # ---------------------------------------------------------------- measure
+def verify(project, cfg, **cb):
+    """Compare a built scan of the printed reference part with its true shape (host/refcheck.py)."""
+    if not os.path.exists(os.path.join(project.recon, "mesh_open.stl")):
+        raise StepFailed(f"{project.name} is not built yet")
+    run([sys.executable, "-u", os.path.join(HOST, "refcheck.py"), project.path], os.path.join(project.logs, "verify.log"),
+        on_line=cb.get("on_line"), on_progress=cb.get("on_progress"), on_start=cb.get("on_start"))
+
+
 def measure(project, cfg, **cb):
     mesh = os.path.join(project.recon, "mesh_open.stl")
     if not os.path.exists(mesh):

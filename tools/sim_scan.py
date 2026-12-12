@@ -98,6 +98,8 @@ def main():
     ap.add_argument("--flip", action="store_true", help="part lying upside down (rotated 180 deg about X)")
     ap.add_argument("--side", action="store_true", help="part lying on its side (rotated 90 deg about X)")
     ap.add_argument("--yaw", type=float, default=0.0, help="part rotated by this many degrees about the axis at angle 0")
+    ap.add_argument("--part", help="scan this STL (mm, standing on z=0, centred) instead of the built-in test part")
+    ap.add_argument("--part-scale", type=float, nargs=2, default=(1.0, 1.0), help="scale the part horizontally / vertically")
     args = ap.parse_args()
     rng = np.random.default_rng(args.seed)
     os.makedirs(args.out, exist_ok=True)
@@ -107,7 +109,9 @@ def main():
     C = np.array([0.0, 0.0, args.dist])
     Rwc = np.stack([ex, ey, ez], axis=1)                  # world -> camera rotation (columns)
 
-    part = test_part(args.pocket)
+    part = o3d.io.read_triangle_mesh(args.part) if args.part else test_part(args.pocket)
+    hs, vs = args.part_scale
+    part.vertices = o3d.utility.Vector3dVector(np.asarray(part.vertices) * [hs, hs, vs])
     solid = np.array([-20.0, 0.0, 12.0])                  # a point inside block A, followed through the moves below (setup click)
     if args.flip:
         part.rotate(np.diag([1.0, -1.0, -1.0]), center=(0, 0, 0))
@@ -165,7 +169,10 @@ def main():
                 if (win > 0).mean() > 0.95 and abs(np.median(win) - zexp) < 0.004:   # not hidden behind the part
                     plat_px = c
                     break
-            json.dump({"platter_px": plat_px, "object_px": proj(solid + np.array([0.0, 0.0, 0.0]) if (args.flip or args.yaw or args.side) else (0, 0, 15))}, open(os.path.join(args.out, "setup.json"), "w"))
+            clicks = {"platter_px": plat_px, "object_px": proj(solid if (args.flip or args.yaw or args.side) else (0, 0, 15))}
+            if args.part:                                    # any shape: give the axis itself, like the marker setup
+                clicks.update(object_px=proj((0, 0, 0)), source="markers")
+            json.dump(clicks, open(os.path.join(args.out, "setup.json"), "w"))
     fa = args.assume_fx or args.fx
     meta = {"angles_deg": angles.tolist(),
             "intrinsics_assumed": {"fx": fa, "fy": fa, "cx": 319.5, "cy": 239.5, "width": W, "height": H},

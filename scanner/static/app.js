@@ -139,11 +139,35 @@ async function selectScan(name, keepView) {
   }
   $('#measure').textContent = s.measure ? s.measure.replace(/^.*mesh_open\.stl:.*\n/, '') : (s.built ? 'Not measured yet: press Measure.' : '—');
   $$('#actions button[data-act]').forEach((b) => {
-    b.style.display = s.merged_from && b.dataset.act !== 'measure' ? 'none' : '';   // a merge has nothing to build or calibrate
+    const needsMeshOnly = b.dataset.act === 'measure' || b.dataset.act === 'verify';
+    b.style.display = s.merged_from && !needsMeshOnly ? 'none' : '';   // a merge has nothing to build or calibrate
     if (b.dataset.act !== 'calibrate' && b.dataset.act !== 'check')
-      b.disabled = b.dataset.act === 'measure' ? !s.built : (!s.captured || (b.dataset.reuse && !s.built));
+      b.disabled = needsMeshOnly ? !s.built : (!s.captured || (b.dataset.reuse && !s.built));
   });
+  renderVerify(s.verify, f);
   viewer.load(s.built ? `${f}/recon/${$('input[name=which]:checked').value}` : null);
+}
+
+function renderVerify(v, f) {
+  $('#verify').classList.toggle('hidden', !v);
+  if (!v) return;
+  const sign = (x, d = 2) => (x >= 0 ? '+' : '') + x.toFixed(d);
+  const errs = v.dimensions.filter((d) => d.scan !== null).map((d) => d.scan - d.true);
+  const rms = errs.length ? Math.sqrt(errs.reduce((a, e) => a + e * e, 0) / errs.length) : null;
+  $('#verifysum').textContent =
+    `Surface error ${v.surface.mean_mm.toFixed(2)} mm mean, ${v.surface.p95_mm.toFixed(2)} mm at 95% · ` +
+    `${v.surface.covered_pct.toFixed(0)}% of the part seen` + (rms === null ? '' : ` · dimensions ${rms.toFixed(2)} mm rms`) +
+    ` · scale: horizontal ${sign(v.scale.horizontal_pct)}%, vertical ${sign(v.scale.vertical_pct)}%, ` +
+    `surface offset ${sign(v.scale.offset_mm)} mm`;
+  const design = v.dimensions.some((d) => !d.measured_part);
+  $('#verifytable').innerHTML = '<tr><th>Dimension (mm)</th><th>True</th><th>Scan</th><th>Error</th></tr>' +
+    v.dimensions.map((d) => `<tr><td>${d.name.replace(/_/g, ' ')}</td><td>${d.true.toFixed(2)}${d.measured_part ? '' : '*'}</td>` +
+      (d.scan === null ? '<td colspan="2" class="hint">not seen</td>'
+                       : `<td>${d.scan.toFixed(2)}</td><td>${sign(d.scan - d.true)}</td>`) + '</tr>').join('') +
+    (design ? '<tr><td colspan="4" class="hint">* design value: put your caliper measurement in cad/refpart_dims.toml</td></tr>' : '');
+  const img = `${f}/recon/refcheck.png?t=${Date.now()}`;
+  $('#verifyimg').src = img;
+  $('#verifylink').href = img;
 }
 
 $$('#actions button[data-act]').forEach((b) => b.addEventListener('click', async () => {

@@ -6,7 +6,7 @@ between views; scale calibrated from the marker sheet (fx = fy = 513).
 
 | # | Improvement | Why / evidence | Status |
 |---|---|---|---|
-| 1 | **Printed reference part** with exactly known dimensions (parallel faces, bore, boss, steps, thin slot) | Without ground truth a scan error cannot be told from an imperfect part (the test part's side faces lean 3-4 deg apart in the scan) | open |
+| 1 | **Printed reference part** with exactly known dimensions (parallel faces, bore, boss, steps, thin slot) | Without ground truth a scan error cannot be told from an imperfect part (the test part's side faces lean 3-4 deg apart in the scan) | **built** (`cad/refpart.stl`, `scan verify`), tested in simulation only: print it, caliper it, scan it |
 | 2 | **Merge scans from several camera heights** | The camera looks down from about 28 deg: tops, recesses and slot insides are the weakest areas | **done, needs a real-part test** (`scan merge`, web UI) |
 | 3 | **Merge scans of the object in different orientations** (flip it to scan the underside); N scans, not only 2 | Recesses under the part cannot be seen from above | **done in simulation, needs a real-part test**; weakly fixed flips are detected and warned about |
 | 4 | **Per-view alignment refinement** (angle and position of each pose) | About 0.4 mm alignment error; the hold-out test can measure the gain | open |
