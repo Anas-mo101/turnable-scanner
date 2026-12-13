@@ -55,11 +55,20 @@ function renderMerge(scans) {
   $$('#mergelist input').forEach((i) => i.addEventListener('change', mergeButton));
   mergeButton();
 }
-function mergeButton() { $('#mergebtn').disabled = $$('#mergelist input:checked').length < 2; }
+function mergeButton() {
+  const ticked = $$('#mergelist input:checked').map((i) => i.value);
+  const main = $('#mergemain');
+  const chosen = ticked.includes(main.value) ? main.value : ticked[0];
+  main.innerHTML = ticked.length ? ticked.map((n) => `<option>${n}</option>`).join('') : '<option value="">tick scans first</option>';
+  if (ticked.length) main.value = chosen;
+  main.disabled = !ticked.length;
+  $('#mergebtn').disabled = ticked.length < 2;
+}
 $('#mergeform').addEventListener('submit', async (ev) => {
   ev.preventDefault();
   const fd = new FormData(ev.target);
-  const sources = $$('#mergelist input:checked').map((i) => i.value);
+  const main = $('#mergemain').value;                         // goes first: the merge keeps it whole
+  const sources = [main, ...$$('#mergelist input:checked').map((i) => i.value).filter((n) => n !== main)];
   try {
     await api('/api/merge', { name: fd.get('name').trim(), sources, orient: fd.get('orient') });
     current = fd.get('name').trim();

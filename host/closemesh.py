@@ -325,8 +325,9 @@ def poisson_close(mesh, depth=9, spacing=0.35, trim=0.0, verbose=True):
     return poisson_from_points(pcd, depth, trim, verbose)
 
 
-def poisson_from_points(pcd, depth=9, trim=0.0, verbose=True):
-    """Poisson surface from an oriented point cloud, cleaned: manifold, tiny holes patched, largest piece only."""
+def poisson_from_points(pcd, depth=9, trim=0.0, verbose=True, keep_share=1.0):
+    """Poisson surface from an oriented point cloud, cleaned: manifold, tiny holes patched, largest piece only
+    (keep_share < 1: also every piece with at least that share of the largest one's triangles)."""
     m, dens = o3d.geometry.TriangleMesh.create_from_point_cloud_poisson(pcd, depth=depth, scale=1.05, linear_fit=True)
     dens = np.asarray(dens)
     if trim > 0:
@@ -364,7 +365,7 @@ def poisson_from_points(pcd, depth=9, trim=0.0, verbose=True):
         m.remove_unreferenced_vertices()
     tri_cl, n_tri, _ = m.cluster_connected_triangles()
     tri_cl, n_tri = np.asarray(tri_cl), np.asarray(n_tri)
-    m.remove_triangles_by_mask(tri_cl != n_tri.argmax())
+    m.remove_triangles_by_mask(n_tri[tri_cl] < keep_share * n_tri.max())
     m.remove_unreferenced_vertices()
     m.compute_vertex_normals()
     if verbose:

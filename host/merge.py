@@ -8,8 +8,9 @@ ones already merged:
   1. start poses: the object's six possible "face up" orientations (or just the upright one with --orient same)
      x 36 turns about the vertical axis, each followed by a coarse point-to-plane ICP;
   2. the best start is refined with two finer ICP passes (corr. distance 2.5 mm, then 1 mm);
-  3. the aligned scans are resampled to oriented points, merged on a 0.3 mm grid (overlapping views average out)
-     and turned into one surface by Poisson reconstruction.
+  3. the aligned scans are resampled to oriented points, merged on a 0.3 mm grid (overlapping views average out;
+     --fill: keep the first scan whole and only fill its gaps from the others) and turned into one surface by
+     Poisson reconstruction.
 
 Output (scans/OUT/recon): mesh_open.stl (the merged surface, low-confidence areas trimmed: use for measuring),
 mesh.stl / mesh.ply (the same without trimming, always closed), merge.json (inputs, transforms, quality), preview.png.
@@ -25,6 +26,7 @@ import time
 import cv2
 import numpy as np
 import open3d as o3d
+from scipy.spatial import cKDTree
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from closemesh import is_closed, boundary_loops, poisson_close, poisson_from_points      # noqa: E402
@@ -139,9 +141,33 @@ def register(src_pcd, tgt_pcd, orient="any", step=10, log=print):
     return T, info
 
 
-def fuse(clouds, voxel=0.3, depth=9, trim=0.03, log=print):
-    pts = np.vstack([np.asarray(c.points) for c in clouds])
-    nrm = np.vstack([np.asarray(c.normals) for c in clouds])
+FILL_GAP = 2.0                       # mm: more than the disagreement between scans, less than a thin wall
+
+
+def fill_gaps(clouds, gap=FILL_GAP, log=print):
+    """Keep the first cloud whole; from each further one keep only what is not covered yet. A point is covered if
+    an earlier scan has a point within `gap` facing roughly the same way (the far side of a thin wall does not
+    count). Averaging instead would pull the good surface towards wherever the other scans disagree with it."""
+    pts, nrm = np.asarray(clouds[0].points), np.asarray(clouds[0].normals)
+    for i, c in enumerate(clouds[1:], 2):
+        p, n = np.asarray(c.points), np.asarray(c.normals)
+        have = o3d.geometry.PointCloud(o3d.utility.Vector3dVector(pts))
+        have.normals = o3d.utility.Vector3dVector(nrm)
+        have = have.voxel_down_sample(1.0)       # thinned, so that 24 neighbours reach right across the gap
+        near = cKDTree(np.asarray(have.points)).query(p, k=24, distance_upper_bound=gap, workers=-1)[1]
+        facing = np.vstack([np.asarray(have.normals), np.zeros((1, 3))])[near]         # index len = no neighbour
+        new = ~(np.einsum("ij,ikj->ik", n, facing) > 0.3).any(axis=1)
+        log(f"   scan {i} fills {100 * new.mean():.0f}% of its surface")
+        pts, nrm = np.vstack([pts, p[new]]), np.vstack([nrm, n[new]])
+    return pts, nrm
+
+
+def fuse(clouds, voxel=0.3, depth=9, trim=0.03, fill=False, log=print):
+    if not fill:
+        pts = np.vstack([np.asarray(c.points) for c in clouds])
+        nrm = np.vstack([np.asarray(c.normals) for c in clouds])
+    else:
+        pts, nrm = fill_gaps(clouds, log=log)
     pcd = o3d.geometry.PointCloud(o3d.utility.Vector3dVector(pts))
     pcd.normals = o3d.utility.Vector3dVector(nrm)
     pcd = pcd.voxel_down_sample(voxel)
@@ -149,7 +175,9 @@ def fuse(clouds, voxel=0.3, depth=9, trim=0.03, log=print):
     pcd.normals = o3d.utility.Vector3dVector(n / np.maximum(np.linalg.norm(n, axis=1, keepdims=True), 1e-9))
     log(f"   fusing {len(pts)} points -> {len(pcd.points)} on a {voxel} mm grid; Poisson depth {depth}")
     full = poisson_from_points(pcd, depth, 0.0, verbose=False)         # closed, patched; unseen areas are guessed
-    open_m = poisson_from_points(pcd, depth, trim, verbose=False)      # lowest-confidence surface left out
+    # lowest-confidence surface left out. Trimming can cut a whole face (an underside only one scan saw) loose
+    # from the rest: keep any sizeable piece, not just the largest
+    open_m = poisson_from_points(pcd, depth, trim, verbose=False, keep_share=0.05)
     return open_m, full, pcd
 
 
@@ -162,6 +190,8 @@ def main():
                     help="same: the object has not moved between the scans, only the camera height; "
                          "any: also tries flipped and on-its-side starts (default)")
     ap.add_argument("--rounds", type=int, default=2, help="re-alignment rounds of every scan against all the others (3+ scans)")
+    ap.add_argument("--fill", action="store_true",
+                    help="keep the first scan whole and only fill its gaps from the others, instead of averaging them all")
     ap.add_argument("--voxel", type=float, default=0.3, help="merge grid, mm")
     ap.add_argument("--max-tris", type=int, default=800000, help="decimate the output meshes above this many triangles")
     ap.add_argument("--depth", type=int, default=9, help="Poisson depth")
@@ -225,7 +255,7 @@ def main():
                   f"({wd[0]:+.2f} {wd[1]:+.2f} {wd[2]:+.2f}); expect an offset of a fraction of a mm to 1 mm there. "
                   f"Add a scan with the object in another orientation (e.g. lying on its side) to pin it down")
     print("merging...")
-    open_m, full, pcd = fuse(aligned, a.voxel, a.depth, a.trim)
+    open_m, full, pcd = fuse(aligned, a.voxel, a.depth, a.trim, a.fill)
     if all(i.get("start", "up") == "up" for i in infos):
         # the object stood the same way in every scan: its base was cut off the platter in all of them, so close
         # it the way a single scan is closed (wall straight down to the platter, flat bottom)
@@ -244,7 +274,7 @@ def main():
     o3d.io.write_point_cloud(os.path.join(out, "points.ply"), pcd)
     v = np.asarray(full.vertices)
     holes = len([l for l in boundary_loops(np.asarray(open_m.triangles)) if len(l) > 20])
-    rep = {"inputs": infos, "orient": a.orient, "closed": bool(is_closed(full)), "open_mesh_holes": holes,
+    rep = {"inputs": infos, "orient": a.orient, "fusion": "fill" if a.fill else "average", "closed": bool(is_closed(full)), "open_mesh_holes": holes,
            "size_mm": (v.max(0) - v.min(0)).tolist()}
     json.dump(rep, open(os.path.join(out, "merge.json"), "w"), indent=1)
     try:

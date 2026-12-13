@@ -82,13 +82,13 @@ scan capture low            # camera at the first height
 scan capture high           # move the camera up (marker sheet still on the platter), scan again
 scan capture flipped        # turn the object over (or onto its side), scan again
 scan build low; scan build high; scan build flipped      # or `scan all NAME` for each
-scan merge bracket low high flipped                      # first scan listed = reference
+scan merge bracket low high flipped                      # first scan listed = main scan
 scan measure bracket
 ```
 
-In the web interface: tick the built scans in **Merge scans**, name the result, press the button. `--orient same` (GUI: "did not move") restricts the search to scans where only the camera height changed; the default also tries the object flipped or on its side. A merge is a scan folder of its own (`scans/bracket/recon/`: `mesh_open.stl` for measuring, `mesh.stl` closed, `merge.json` with the transforms and quality figures).
+In the web interface: tick the built scans in **Merge scans**, choose the **Main scan**, name the result, press the button. `--orient same` (GUI: "did not move") restricts the search to scans where only the camera height changed; the default also tries the object flipped or on its side. A merge is a scan folder of its own (`scans/bracket/recon/`: `mesh_open.stl` for measuring, `mesh.stl` closed, `merge.json` with the transforms and quality figures).
 
-How it works (`host/merge.py`): every further scan is aligned to the ones already merged (6 "face up" starting orientations x 36 turns, coarse then fine point-to-plane ICP); with three or more scans every scan is then re-aligned against all the others, twice; the aligned surfaces are resampled to oriented points, merged on a 0.3 mm grid and turned into one surface by Poisson reconstruction. If the object stood the same way in all scans its base is closed like a single scan's; otherwise only what the scans actually saw is kept, and the rest stays open (`mesh.stl` fills it with a guess).
+How it works (`host/merge.py`): every further scan is aligned to the ones already merged (6 "face up" starting orientations x 36 turns, coarse then fine point-to-plane ICP); with three or more scans every scan is then re-aligned against all the others, twice; the aligned surfaces are resampled to oriented points, merged on a 0.3 mm grid and turned into one surface by Poisson reconstruction. (`merge.py --fill` keeps the first scan whole and only fills its gaps, within 2 mm, from the others; on the reference part it was not clearly better than averaging.) If the object stood the same way in all scans its base is closed like a single scan's; otherwise only what the scans actually saw is kept, and the rest stays open (`mesh.stl` fills it with a guess).
 
 What to expect, from simulated scans of a part with an underside pocket (`tools/evalmerge.py`, known geometry; coverage counts the surface above the 3 mm base cut):
 

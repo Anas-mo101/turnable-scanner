@@ -31,13 +31,14 @@
       <h2>Merge scans</h2>
       <form id="mergeform">
         <div id="mergelist" class="hint">No built scans yet</div>
+        <label>Main scan <select name="main" id="mergemain" disabled><option value="">tick scans first</option></select></label>
         <label>Name <input name="name" required pattern="[A-Za-z0-9][A-Za-z0-9_.\-]*" placeholder="bracket-merged"></label>
         <label>Object <select name="orient">
           <option value="any">may have been flipped or turned over</option>
           <option value="same">did not move (only the camera height changed)</option>
         </select></label>
         <button type="submit" class="primary" id="mergebtn" disabled>Merge ticked scans</button>
-        <div class="hint">The first ticked scan is the reference. Merging 3+ scans re-aligns all of them against each other.</div>
+        <div class="hint">The others are aligned to the main scan, and the result takes its orientation: pick a scan of the object standing upright. Merging 3+ scans re-aligns all of them against each other.</div>
       </form>
     </section>
     <section>
