@@ -12,6 +12,7 @@ import shutil
 import signal
 import subprocess
 import sys
+import tempfile
 import time
 
 from . import ROOT
@@ -84,11 +85,15 @@ def _parse_capture(n):
     return parse
 
 
-def capture(project, cfg, poses=None, avg=None, port=None, allow_static=False, overwrite=False, **cb):
+def capture(project, cfg, poses=None, avg=None, port=None, allow_static=False, overwrite=False, allow_far=False, **cb):
     rig = cfg["rig"]
-    if project.exists() and os.listdir(project.path):
-        if not overwrite:
-            raise StepFailed(f"{project.path} already exists: pick another name or use --overwrite")
+    replace = project.exists() and bool(os.listdir(project.path))
+    if replace and not overwrite:
+        raise StepFailed(f"{project.path} already exists: pick another name or use --overwrite")
+    if not allow_far:                                  # before anything is deleted or the platter moves
+        with tempfile.TemporaryDirectory() as tmp:
+            run(_py("capture.py", "--check-view", "--port", "-", "--out", tmp), os.path.join(tmp, "view.log"), **cb)
+    if replace:
         shutil.rmtree(project.path)
     port = find_port(port or rig["port"])
     poses = poses or rig["poses"]

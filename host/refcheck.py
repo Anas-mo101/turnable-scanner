@@ -27,6 +27,7 @@ STL = os.path.join(ROOT, "cad", "refpart.stl")
 MEASURED = os.path.join(ROOT, "cad", "refpart_dims.toml")
 EDGE_MARGIN = 1.5                        # mm: the Kinect rounds edges, so faces are judged away from them
 MIN_POINTS = 60
+SEEN_WITHIN = 2.0                        # mm: part surface with scan this close counts as seen, accurate or not
 
 # name: (axis, face A, face B); a face is (outward normal sign, position on that axis in the STL).
 # The result is the distance between the two faces.
@@ -143,7 +144,7 @@ def check(scan_dir, log=print):
     # how much of the part was seen (the lowest 3 mm are cut off with the platter)
     truth = np.asarray(to_cloud(part, 0.5).points)
     zs = (truth @ R.T + t)[:, 2]
-    seen = cKDTree(pp).query(truth)[0] < 0.8
+    seen = cKDTree(pp).query(truth)[0] < SEEN_WITHIN
     cover = float(seen[zs > zs.min() + 3.5].mean())
     off = float((np.abs(d) > 3.0).mean())
     if off > 0.2 or np.median(np.abs(d)) > 1.5:

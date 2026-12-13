@@ -119,6 +119,7 @@ def main(argv=None):
         s.add_argument("--avg", type=int, help="depth frames averaged per pose")
         s.add_argument("--port", help="turntable serial port (default: auto)")
         s.add_argument("--overwrite", action="store_true", help="replace an existing scan of that name")
+        s.add_argument("--allow-far", action="store_true", help="scan even if the camera is too far or markers are hidden")
         s.add_argument("--allow-static", action="store_true", help="do not abort if the platter seems not to turn")
 
     def build_opts(s):
@@ -197,7 +198,7 @@ def main(argv=None):
             p = proj()
             print(f"capturing {p.name} -> {p.path}  (about {cfg['rig']['warmup']:.0f} s warm-up first)")
             t = time.time()
-            steps.capture(p, cfg, poses=a.poses, avg=a.avg, port=a.port, allow_static=a.allow_static,
+            steps.capture(p, cfg, poses=a.poses, avg=a.avg, port=a.port, allow_static=a.allow_static, allow_far=a.allow_far,
                           overwrite=a.overwrite, **rep.cb())
             print(f"captured in {(time.time() - t) / 60:.1f} min")
             if a.cmd == "all":

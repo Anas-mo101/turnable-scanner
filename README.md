@@ -69,6 +69,8 @@ Deleting a scan: `scan delete NAME` (asks first; `--yes` skips the question), or
 2. Measure the print with calipers and write the values into `cad/refpart_dims.toml`: printers are off by 0.1-0.3 mm, about the size of the error being measured.
 3. Scan and build it like any object, then `./scan verify NAME`, or press **Verify reference part** on the scan in the web interface (table and colour map appear under the 3D view).
 
+Before recording, a scan now checks the camera position: it does not start if the markers are over 650 mm away or fewer than 3 are visible (tick **scan even if the view check fails**, or `--allow-far`).
+
 The report gives the surface error, every dimension against your caliper value, and a horizontal / vertical scale fit; `recon/refcheck.png` shows where the scan is inside (blue) or outside (red) the true surface. To judge merging, verify each single scan and then the merged one.
 
 ## Merging scans (other camera heights, flipped object)

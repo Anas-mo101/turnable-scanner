@@ -266,7 +266,8 @@ def create_app():
         if action == "capture" or action == "all":
             def fn(**cb):
                 steps.capture(p, cfg, poses=o.get("poses"), avg=o.get("avg"), overwrite=bool(o.get("overwrite")),
-                              allow_static=bool(o.get("allow_static")), **cb)
+                              allow_static=bool(o.get("allow_static")),
+                              allow_far=bool(o.get("allow_far")), **cb)
                 if action == "all":
                     steps.build(p, cfg, **cb)
                     steps.measure(p, cfg, **cb)

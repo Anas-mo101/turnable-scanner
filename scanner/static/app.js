@@ -209,6 +209,7 @@ $('#newform').addEventListener('submit', async (ev) => {
   const body = {};
   if (fd.get('poses')) body.poses = Number(fd.get('poses'));
   if (fd.get('avg')) body.avg = Number(fd.get('avg'));
+  if (fd.get('allow_far')) body.allow_far = true;
   liveOff();
   try {
     await api(`/api/scans/${encodeURIComponent(name)}/${fd.get('all') ? 'all' : 'capture'}`, body);
